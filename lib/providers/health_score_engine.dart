@@ -1,19 +1,41 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:async';
-import 'package:async/async.dart';
+import '../services/realtime_table_stream.dart';
+
+/// Emits the authenticated user's UID and updates cleanly on auth changes.
+final authUserIdProvider = StreamProvider<String?>((ref) async* {
+  final auth = Supabase.instance.client.auth;
+  yield auth.currentUser?.id;
+  await for (final authState in auth.onAuthStateChange) {
+    yield authState.session?.user.id;
+  }
+});
+
+/// Real-time stream for the authenticated user's target goals.
+final userTargetsStreamProvider = StreamProvider<Map<String, dynamic>>((ref) {
+  final userId = ref.watch(authUserIdProvider).valueOrNull ??
+      Supabase.instance.client.auth.currentUser?.id;
+  return resilientLatestRowStream(
+    client: Supabase.instance.client,
+    table: 'user_targets',
+    userId: userId,
+    filterCol: 'user_id',
+  );
+});
 
 // ✅ 1. Initial Provider: Fetches the pre-calculated health_score from your profile table
 final initialHealthScoreProvider = FutureProvider<double?>((ref) async {
-  final user = Supabase.instance.client.auth.currentUser;
-  if (user == null) return null;
+  final userId = ref.watch(authUserIdProvider).valueOrNull ??
+      Supabase.instance.client.auth.currentUser?.id;
+  if (userId == null) return null;
 
   try {
     final data = await Supabase.instance.client
         .schema('setmefit')
         .from('user_health_profiles')
         .select('health_score')
-        .eq('id', user.id)
+        .eq('id', userId)
         .maybeSingle();
 
     if (data == null || data['health_score'] == null) return null;
@@ -23,25 +45,24 @@ final initialHealthScoreProvider = FutureProvider<double?>((ref) async {
   }
 });
 
-// ✅ 2. Real-time Stream: Listens to the log tables
+// ✅ 2. Real-time Stream: Listens to the log tables safely with auth & channel lifecycle management
 final healthDataStreamProvider = StreamProvider<Map<String, dynamic>>((ref) {
   final client = Supabase.instance.client;
-  final userId = client.auth.currentUser?.id;
-  if (userId == null) return Stream.value({});
+  final userId = ref.watch(authUserIdProvider).valueOrNull ??
+      client.auth.currentUser?.id;
+  if (userId == null || userId.isEmpty) return Stream.value({});
 
-  // Added 'filterCol' parameter to specify which column to match the userId against
   Stream<Map<String, dynamic>> tableStream(String table, String orderCol, {String filterCol = 'user_id'}) {
-    return client
-        .schema('setmefit')
-        .from(table)
-        .stream(primaryKey: ['id'])
-        .eq(filterCol, userId) // Uses the specified column (defaults to user_id)
-        .order(orderCol, ascending: false)
-        .limit(1)
-        .map((data) => data.isNotEmpty ? data.first : <String, dynamic>{});
+    return resilientLatestRowStream(
+      client: client,
+      table: table,
+      userId: userId,
+      filterCol: filterCol,
+      orderCol: orderCol,
+    );
   }
 
-  return StreamZip([
+  return combineLatestList([
     tableStream('activity_logs', 'date'),
     tableStream('wellbeing_logs', 'log_date'),
     tableStream('diet_logs', 'log_date'),

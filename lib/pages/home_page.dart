@@ -307,7 +307,6 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
   });
 
   Widget _healthStatsGraph(String steps, String sleep, String kcal, String bp, String tongue, double screenWidth) {
-    final userId = Supabase.instance.client.auth.currentUser?.id;
     final String today = DateFormat('yyyy-MM-dd').format(DateTime.now());
     final ValueNotifier<int> activeIndex = ValueNotifier<int>(0);
 
@@ -390,71 +389,41 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
           ),
           const SizedBox(height: 22),
 
-          // NESTED STREAMS FOR DATA
-          StreamBuilder<List<Map<String, dynamic>>>(
-            stream: Supabase.instance.client.schema('setmefit').from('user_targets').stream(primaryKey: ['user_id']).eq('user_id', userId ?? ''),
-            builder: (context, targetSnapshot) {
-              final targetData = targetSnapshot.data?.firstOrNull ?? {};
+          // SHARED REALTIME DATA VIA RIVERPOD (avoids duplicate subscriptions on rebuild)
+          Builder(
+            builder: (context) {
+              final targetData = ref.watch(userTargetsStreamProvider).valueOrNull ?? {};
               final double tCal = (targetData['target_calories'] ?? 2000).toDouble();
               final double tSleep = (targetData['target_sleep'] ?? 8).toDouble();
               final double tSteps = (targetData['target_steps'] ?? 10000).toDouble();
 
-              return StreamBuilder<List<Map<String, dynamic>>>(
-                stream: Supabase.instance.client.schema('setmefit').from('activity_logs').stream(primaryKey: ['id']).order('date', ascending: false).limit(1),
-                builder: (context, activitySnapshot) {
-                  final activityData = activitySnapshot.data?.firstOrNull ?? {};
+              final streamData = ref.watch(healthDataStreamProvider).valueOrNull ?? {};
+              final activityData = Map<String, dynamic>.from(streamData['activity'] ?? {});
+              final wellbeingData = Map<String, dynamic>.from(streamData['wellbeing'] ?? {});
+              final vitalsData = Map<String, dynamic>.from(streamData['vitals'] ?? {});
+              final tongueData = Map<String, dynamic>.from(streamData['tongue'] ?? {});
+              final dietRaw = Map<String, dynamic>.from(streamData['diet'] ?? {});
+              // Validate it's for today
+              final dietData = (dietRaw['log_date'] == today) ? dietRaw : <String, dynamic>{};
 
-                  return StreamBuilder<List<Map<String, dynamic>>>(
-                    stream: Supabase.instance.client.schema('setmefit').from('wellbeing_logs').stream(primaryKey: ['id']).order('log_date', ascending: false).limit(1),
-                    builder: (context, wellbeingSnapshot) {
-                      final wellbeingData = wellbeingSnapshot.data?.firstOrNull ?? {};
+              final combinedData = {
+                'activity': activityData,
+                'wellbeing': wellbeingData,
+                'vitals': vitalsData,
+                'tongue': tongueData,
+                'diet': dietData,
+              };
 
-                      return StreamBuilder<List<Map<String, dynamic>>>(
-                        stream: Supabase.instance.client.schema('setmefit').from('medical_vitals').stream(primaryKey: ['user_id']).order('log_date', ascending: false).limit(1),
-                        builder: (context, vitalsSnapshot) {
-                          final vitalsData = vitalsSnapshot.data?.firstOrNull ?? {};
-
-                          return StreamBuilder<List<Map<String, dynamic>>>(
-                            stream: Supabase.instance.client.schema('setmefit').from('tongue_records').stream(primaryKey: ['id']).order('timestamp', ascending: false).limit(1),
-                            builder: (context, tongueSnapshot) {
-                              final tongueData = tongueSnapshot.data?.firstOrNull ?? {};
-
-                              // DIET LOGS STREAM
-                              return StreamBuilder<List<Map<String, dynamic>>>(
-                                stream: Supabase.instance.client.schema('setmefit').from('diet_logs').stream(primaryKey: ['id']).eq('user_id', userId ?? '').order('log_date', ascending: false).limit(1),
-                                builder: (context, dietSnapshot) {
-                                  final dietRaw = dietSnapshot.data?.firstOrNull ?? {};
-                                  // Validate it's for today
-                                  final dietData = (dietRaw['log_date'] == today) ? dietRaw : {};
-
-                                  final combinedData = {
-                                    'activity': activityData,
-                                    'wellbeing': wellbeingData,
-                                    'vitals': vitalsData,
-                                    'tongue': tongueData,
-                                    'diet': dietData,
-                                  };
-
-                                  return ValueListenableBuilder<int>(
-                                    valueListenable: activeIndex,
-                                    builder: (context, selectedIdx, _) {
-                                      return _buildPitstopRoadmapJourney(
-                                        dbData: combinedData,
-                                        targetCal: tCal,
-                                        targetSleep: tSleep,
-                                        targetSteps: tSteps,
-                                        kcalFallback: kcal,
-                                        selectedIndex: selectedIdx,
-                                      );
-                                    },
-                                  );
-                                },
-                              );
-                            },
-                          );
-                        },
-                      );
-                    },
+              return ValueListenableBuilder<int>(
+                valueListenable: activeIndex,
+                builder: (context, selectedIdx, _) {
+                  return _buildPitstopRoadmapJourney(
+                    dbData: combinedData,
+                    targetCal: tCal,
+                    targetSleep: tSleep,
+                    targetSteps: tSteps,
+                    kcalFallback: kcal,
+                    selectedIndex: selectedIdx,
                   );
                 },
               );
