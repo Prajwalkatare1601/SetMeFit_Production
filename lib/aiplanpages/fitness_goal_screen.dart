@@ -77,201 +77,224 @@ class _FitnessGoalScreenState extends State<FitnessGoalScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+
     return Scaffold(
       backgroundColor: const Color(0xFF343434),
       body: SafeArea(
-        child: Column(
-          children: [
-            const SizedBox(height: 12),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 8),
 
-            // ===== HEADER =====
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.arrow_back_ios, size: 18, color: Colors.white),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Colors.orange.shade400,
-                              Colors.orange.shade800,
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(6),
+              // ===== HEADER =====
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.arrow_back_ios, size: 18, color: Colors.white),
+                          onPressed: () => Navigator.pop(context),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        "Set me fit",
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Colors.orange.shade400,
+                                Colors.orange.shade800,
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          "Set me fit",
+                          style: GoogleFonts.poppins(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    // Progress Bar
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(5, (index) {
+                        return Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 6),
+                          width: index == 0 ? 26 : 18,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            gradient: index == 0
+                                ? LinearGradient(
+                                    colors: [
+                                      Colors.orange.shade400,
+                                      Colors.orange.shade800,
+                                    ],
+                                  )
+                                : null,
+                            color: index == 0 ? null : Colors.grey.shade300,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        );
+                      }),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 22),
+
+              // ===== TITLE =====
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ShaderMask(
+                      shaderCallback: (bounds) {
+                        return LinearGradient(
+                          colors: [
+                            Colors.orange.shade400,
+                            Colors.orange.shade800,
+                          ],
+                        ).createShader(bounds);
+                      },
+                      child: Text(
+                        "What’s your fitness goal?",
                         style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                          fontSize: (screenWidth * 0.068).clamp(22.0, 26.0),
+                          fontWeight: FontWeight.w700,
                           color: Colors.white,
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  // Progress Bar
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(5, (index) {
-                      return Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 6),
-                        width: index == 0 ? 26 : 18,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          gradient: index == 0
-                              ? LinearGradient(
-                            colors: [
-                              Colors.orange.shade400,
-                              Colors.orange.shade800,
-                            ],
-                          )
-                              : null,
-                          color: index == 0 ? null : Colors.grey.shade300,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      );
-                    }),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 28),
-
-            // ===== TITLE =====
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ShaderMask(
-                    shaderCallback: (bounds) {
-                      return LinearGradient(
-                        colors: [
-                          Colors.orange.shade400,
-                          Colors.orange.shade800,
-                        ],
-                      ).createShader(bounds);
-                    },
-                    child: Text(
-                      "What’s your fitness goal?",
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      "Your goal is our roadmap, let's make it happen!",
                       style: GoogleFonts.poppins(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                        fontSize: (screenWidth * 0.036).clamp(13.0, 14.5),
+                        color: Colors.white.withOpacity(0.85),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    "Your goal is our roadmap, let's make it happen!",
-                    style: GoogleFonts.poppins(
-                      fontSize: 14,
-                      color: Colors.white.withOpacity(0.85),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
 
-            const SizedBox(height: 36),
+              const SizedBox(height: 24),
 
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: GoalCard(
-                          title: "Weight Loss",
-                          imagePath: widget.gender == "Male"
-                              ? "assets/weight_loss_boy.png"
-                              : "assets/weight_lossgirls.png",
-                          selected: selectedIndex == 0,
-                          onTap: () {
-                            setState(() => selectedIndex = 0);
-                            // Store the answer
-                            userData.fitnessGoal = "Weight Loss";
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => TargetWeightScreen(userData: userData),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    const double cardSpacing = 16.0;
+                    final double cardWidth =
+                        ((constraints.maxWidth - cardSpacing) / 2).clamp(124.0, 220.0);
+                    final double cardHeight = (cardWidth * 1.42).clamp(190.0, 260.0);
+
+                    return Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: cardWidth,
+                              child: GoalCard(
+                                title: "Weight Loss",
+                                height: cardHeight,
+                                imagePath: widget.gender == "Male"
+                                    ? "assets/weight_loss_boy.png"
+                                    : "assets/weight_lossgirls.png",
+                                selected: selectedIndex == 0,
+                                onTap: () {
+                                  setState(() => selectedIndex = 0);
+                                  // Store the answer
+                                  userData.fitnessGoal = "Weight Loss";
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => TargetWeightScreen(userData: userData),
+                                    ),
+                                  );
+                                },
                               ),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: GoalCard(
-                          title: "Muscle Build",
-                          imagePath: widget.gender == "Male"
-                              ? "assets/muscle_buildboys.png"
-                              : "assets/muscle_buildgirls.png",
-                          selected: selectedIndex == 1,
-                          onTap: () {
-                            setState(() => selectedIndex = 1);
-                            // Store the answer
-                            userData.fitnessGoal = "Muscle Build";
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => TargetWeightScreen(userData: userData),
+                            ),
+                            const SizedBox(width: cardSpacing),
+                            SizedBox(
+                              width: cardWidth,
+                              child: GoalCard(
+                                title: "Muscle Build",
+                                height: cardHeight,
+                                imagePath: widget.gender == "Male"
+                                    ? "assets/muscle_buildboys.png"
+                                    : "assets/muscle_buildgirls.png",
+                                selected: selectedIndex == 1,
+                                onTap: () {
+                                  setState(() => selectedIndex = 1);
+                                  // Store the answer
+                                  userData.fitnessGoal = "Muscle Build";
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => TargetWeightScreen(userData: userData),
+                                    ),
+                                  );
+                                },
                               ),
-                            );
-                          },
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: MediaQuery.of(context).size.width * 0.55,
-                    child: GoalCard(
-                      title: "Keep Fit",
-                      imagePath: widget.gender == "Male"
-                          ? "assets/keep_fitboys.png"
-                          : "assets/keep_fitgirls.png",
-                      selected: selectedIndex == 2,
-                      onTap: () {
-                        setState(() => selectedIndex = 2);
-                        // Store the answer
-                        userData.fitnessGoal = "Keep Fit";
-                        userData.currentWeight = userData.weight;
-                        userData.targetWeight = userData.weight;
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => FocusAreaScreen(userData: userData),
+                        const SizedBox(height: 18),
+                        Center(
+                          child: SizedBox(
+                            width: cardWidth,
+                            child: GoalCard(
+                              title: "Keep Fit",
+                              height: cardHeight,
+                              imagePath: widget.gender == "Male"
+                                  ? "assets/keep_fitboys.png"
+                                  : "assets/keep_fitgirls.png",
+                              selected: selectedIndex == 2,
+                              onTap: () {
+                                setState(() => selectedIndex = 2);
+                                // Store the answer
+                                userData.fitnessGoal = "Keep Fit";
+                                userData.currentWeight = userData.weight;
+                                userData.targetWeight = userData.weight;
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => FocusAreaScreen(userData: userData),
+                                  ),
+                                );
+                              },
+                            ),
                           ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -283,6 +306,7 @@ class GoalCard extends StatelessWidget {
   final String imagePath;
   final bool selected;
   final VoidCallback onTap;
+  final double height;
 
   const GoalCard({
     super.key,
@@ -290,6 +314,7 @@ class GoalCard extends StatelessWidget {
     required this.imagePath,
     required this.selected,
     required this.onTap,
+    this.height = 240,
   });
 
   @override
@@ -297,17 +322,17 @@ class GoalCard extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        height: 260,
+        height: height,
         decoration: BoxDecoration(
           gradient: selected
               ? LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Colors.orange.shade400,
-              Colors.orange.shade800,
-            ],
-          )
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Colors.orange.shade400,
+                    Colors.orange.shade800,
+                  ],
+                )
               : null,
           // Color remains Color(0xFFFAF3E1) when not selected as per your design
           color: selected ? null : const Color(0xFFFAF3E1),
@@ -328,24 +353,34 @@ class GoalCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 10), // Added slight padding for the image
+                  padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
                   child: Image.asset(
                     imagePath,
                     fit: BoxFit.contain,
+                    alignment: Alignment.bottomCenter,
+                    filterQuality: FilterQuality.high,
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                style: GoogleFonts.poppins(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  // Text turns white when selected for better contrast against orange
-                  color: selected ? Colors.white : Colors.black,
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.poppins(
+                      fontSize: (height * 0.068).clamp(13.5, 16.0),
+                      fontWeight: FontWeight.w600,
+                      // Text turns white when selected for better contrast against orange
+                      color: selected ? Colors.white : Colors.black,
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
             ],
           ),
         ),

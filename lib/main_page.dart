@@ -8,12 +8,21 @@ import 'aiplanpages/body_results_screen.dart';
 import 'features/flashfit/presentation/flashfit_home_screen.dart';
 
 class MainPage extends ConsumerStatefulWidget {
+  final int initialIndex;
+  const MainPage({super.key, this.initialIndex = 0});
+
   @override
   ConsumerState<MainPage> createState() => _MainPageState();
 }
 
 class _MainPageState extends ConsumerState<MainPage> {
-  int _selectedIndex = 0;
+  late int _selectedIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedIndex = widget.initialIndex;
+  }
 
   final List<Widget> _pages = [
     HomePage(),
@@ -43,13 +52,15 @@ class _MainPageState extends ConsumerState<MainPage> {
     );
 
     return Expanded(
+      flex: 4,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => _onItemTapped(index),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               isSelected
@@ -60,27 +71,34 @@ class _MainPageState extends ConsumerState<MainPage> {
                       child: Icon(icon, color: Colors.white, size: 22),
                     ),
               const SizedBox(height: 3),
-              isSelected
-                  ? Text(
-                      label,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    )
-                  : ShaderMask(
-                      shaderCallback: (bounds) =>
-                          gradient.createShader(bounds),
-                      child: Text(
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: isSelected
+                    ? Text(
                         label,
+                        maxLines: 1,
+                        softWrap: false,
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 11,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      )
+                    : ShaderMask(
+                        shaderCallback: (bounds) =>
+                            gradient.createShader(bounds),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
-                    ),
+              ),
             ],
           ),
         ),
@@ -93,17 +111,19 @@ class _MainPageState extends ConsumerState<MainPage> {
     final bool isSelected = _selectedIndex == index;
 
     return Expanded(
+      flex: 5,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => _onItemTapped(index),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                 decoration: BoxDecoration(
                   gradient: isSelected
                       ? const LinearGradient(
@@ -135,25 +155,30 @@ class _MainPageState extends ConsumerState<MainPage> {
                         ]
                       : null,
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.bolt_rounded,
-                      size: 16,
-                      color: isSelected ? Colors.black : const Color(0xFF00E5FF),
-                    ),
-                    const SizedBox(width: 2),
-                    Text(
-                      'FlashFit',
-                      style: TextStyle(
-                        color: isSelected ? Colors.black : Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.2,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.bolt_rounded,
+                        size: 15,
+                        color: isSelected ? Colors.black : const Color(0xFF00E5FF),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 2),
+                      Text(
+                        'FlashFit',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          color: isSelected ? Colors.black : Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 2),
@@ -180,7 +205,6 @@ class _MainPageState extends ConsumerState<MainPage> {
       backgroundColor: Colors.black,
       body: _pages[_selectedIndex],
       bottomNavigationBar: Container(
-        height: 64, // optimized compact height for 5 items
         decoration: BoxDecoration(
           color: const Color(0xFF0A0A10),
           border: Border(
@@ -190,32 +214,42 @@ class _MainPageState extends ConsumerState<MainPage> {
             ),
           ),
         ),
-        child: Row(
-          children: [
-            _buildNavItem(
-              icon: Icons.home,
-              label: "Home",
-              index: 0,
+        child: SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 60),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _buildNavItem(
+                    icon: Icons.home,
+                    label: "Home",
+                    index: 0,
+                  ),
+                  _buildNavItem(
+                    icon: Icons.queue_play_next_sharp,
+                    label: "AI Plan",
+                    index: 1,
+                  ),
+                  _buildHighlightedNavItem(
+                    index: 2,
+                  ),
+                  _buildNavItem(
+                    icon: Icons.calculate,
+                    label: "Calculator",
+                    index: 3,
+                  ),
+                  _buildNavItem(
+                    icon: Icons.badge_outlined,
+                    label: "Profile",
+                    index: 4,
+                  ),
+                ],
+              ),
             ),
-            _buildNavItem(
-              icon: Icons.queue_play_next_sharp,
-              label: "AI Plan",
-              index: 1,
-            ),
-            _buildHighlightedNavItem(
-              index: 2,
-            ),
-            _buildNavItem(
-              icon: Icons.calculate,
-              label: "Calculator",
-              index: 3,
-            ),
-            _buildNavItem(
-              icon: Icons.badge_outlined,
-              label: "Profile",
-              index: 4,
-            ),
-          ],
+          ),
         ),
       ),
     );

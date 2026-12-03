@@ -251,108 +251,113 @@ class _BodyResultsScreenState extends State<BodyResultsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         children: [
           if (!_showIntro)
             Container(
+              width: double.infinity,
+              height: double.infinity,
               decoration: BoxDecoration(
                 gradient: RadialGradient(center: Alignment.center, radius: 1.5, colors: [Colors.grey.shade900, Colors.black]),
               ),
               child: SafeArea(
                 child: _isLoading
                     ? const Center(child: CircularProgressIndicator(color: Colors.orange))
-                    : SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.all(24.0),
-                        child: Text(
-                          "Zain from SetMeFit",
-                          style: GoogleFonts.zenDots(
-                            fontSize: 28,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.orange.shade500,
-                            shadows: [
-                              BoxShadow(color: Colors.orange.shade800, blurRadius: 20, spreadRadius: 2),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(14.0),
-                        child: Text(
-                          "Bio-Metric Scan Complete. Reviewing your stats:",
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.zenDots(
-                            fontSize: 18,
-                            fontStyle: FontStyle.italic,
-                            color: Colors.orange,
-                          ),
-                        ),
-                      ),
-                      if (_showResults) ...[
-                        Padding(
-                          padding: const EdgeInsets.only(top: 20, bottom: 20),
-                          child: Text(
-                            'YOUR BODY INSIGHTS',
-                            style: GoogleFonts.zenDots(
-                              fontSize: 24,
-                              color: Colors.orange,
-                              fontWeight: FontWeight.bold,
-                              shadows: [const BoxShadow(color: Colors.yellow, blurRadius: 15)],
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                          child: ListView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: _results.length,
-                            itemBuilder: (context, index) {
-                              final key = _results.keys.elementAt(index);
-                              final value = _results[key];
-                              if (index >= _animations.length) return _buildElectrifyingGauge(key, value);
-                              return FadeTransition(opacity: _animations[index], child: _buildElectrifyingGauge(key, value));
-                            },
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.all(32.0),
-                          child: ElevatedButton(
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => FitnessGoalScreen(
-                                    //results: _results,
-                                    gender: _fetchedGender,
-                                    weight: _fetchedWeight!,
-                                    height: _fetchedHeight!,
-                                    age: _fetchedAge!,
+                    : Stack(
+                        children: [
+                          Positioned.fill(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.only(bottom: 96),
+                              child: Column(
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
+                                    child: Text(
+                                      "Zain from SetMeFit",
+                                      textAlign: TextAlign.center,
+                                      style: GoogleFonts.zenDots(
+                                        fontSize: (screenWidth * 0.07).clamp(22.0, 28.0),
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.orange.shade500,
+                                        shadows: [
+                                          BoxShadow(color: Colors.orange.shade800, blurRadius: 20, spreadRadius: 2),
+                                        ],
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.black,
-                              padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 16),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                              shadowColor: Colors.orange.shade800,
-                              elevation: 10,
-                            ),
-                            child: Text(
-                              'GET STARTED WITH AI PLAN',
-                              style: GoogleFonts.zenDots(fontSize: 18, color: Colors.orange.shade500, fontWeight: FontWeight.bold),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                                    child: Text(
+                                      "Bio-Metric Scan Complete. Reviewing your stats:",
+                                      textAlign: TextAlign.center,
+                                      style: GoogleFonts.zenDots(
+                                        fontSize: (screenWidth * 0.044).clamp(14.0, 18.0),
+                                        fontStyle: FontStyle.italic,
+                                        color: Colors.orange,
+                                      ),
+                                    ),
+                                  ),
+                                  if (_showResults) ...[
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
+                                      child: Text(
+                                        'YOUR BODY INSIGHTS',
+                                        textAlign: TextAlign.center,
+                                        style: GoogleFonts.zenDots(
+                                          fontSize: (screenWidth * 0.058).clamp(18.0, 24.0),
+                                          color: Colors.orange,
+                                          fontWeight: FontWeight.bold,
+                                          shadows: [const BoxShadow(color: Colors.yellow, blurRadius: 15)],
+                                        ),
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                                      child: ListView.builder(
+                                        shrinkWrap: true,
+                                        physics: const NeverScrollableScrollPhysics(),
+                                        itemCount: _results.length,
+                                        itemBuilder: (context, index) {
+                                          final key = _results.keys.elementAt(index);
+                                          final value = _results[key];
+                                          if (index >= _animations.length) return _buildElectrifyingGauge(key, value);
+                                          return FadeTransition(opacity: _animations[index], child: _buildElectrifyingGauge(key, value));
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+                          if (_showResults)
+                            Positioned(
+                              left: 24,
+                              right: 24,
+                              bottom: 14,
+                              child: _LiquidGlassPlanButton(
+                                onPressed: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (context) => FitnessGoalScreen(
+                                        //results: _results,
+                                        gender: _fetchedGender,
+                                        weight: _fetchedWeight!,
+                                        height: _fetchedHeight!,
+                                        age: _fetchedAge!,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                        ],
+                      ),
               ),
             ),
           if (_showIntro) _buildIntroOverlay(),
@@ -362,6 +367,9 @@ class _BodyResultsScreenState extends State<BodyResultsScreen>
   }
 
   Widget _buildIntroOverlay() {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final glowSize = (screenWidth * 0.9).clamp(260.0, 400.0);
+
     return AnimatedBuilder(
       animation: _introController,
       builder: (context, child) {
@@ -375,66 +383,71 @@ class _BodyResultsScreenState extends State<BodyResultsScreen>
               colors: [Colors.orange.shade900.withOpacity(0.6), Colors.black.withOpacity(0.9)],
             ),
           ),
-          child: Stack(
-            children: [
-              Center(
-                child: Container(
-                  width: 400,
-                  height: 400,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.orange.withOpacity(0.1 * _glowAnimation.value),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.orange.withOpacity(0.6 * _glowAnimation.value),
-                        blurRadius: 100 * _glowAnimation.value,
-                        spreadRadius: 50 * _glowAnimation.value,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Center(
-                child: ScaleTransition(
-                  scale: _scaleAnimation,
-                  child: FadeTransition(
-                    opacity: _fadeAnimation,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Heya! Welcome to Set Me Fit',
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.zenDots(
-                            fontSize: 32,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.orange.shade300,
-                            shadows: [
-                              BoxShadow(color: Colors.orange.shade800, blurRadius: 30, spreadRadius: 5),
-                              BoxShadow(color: Colors.yellow.shade600, blurRadius: 15),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        Text(
-                          "I am Zain\nYour AI Planner",
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.zenDots(
-                            fontSize: 40,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                            height: 1.2,
-                            shadows: [
-                              BoxShadow(color: Colors.orange.shade700, blurRadius: 40, spreadRadius: 8),
-                            ],
-                          ),
+          child: SafeArea(
+            child: Stack(
+              children: [
+                Center(
+                  child: Container(
+                    width: glowSize,
+                    height: glowSize,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.orange.withOpacity(0.1 * _glowAnimation.value),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.orange.withOpacity(0.6 * _glowAnimation.value),
+                          blurRadius: 100 * _glowAnimation.value,
+                          spreadRadius: 50 * _glowAnimation.value,
                         ),
                       ],
                     ),
                   ),
                 ),
-              ),
-            ],
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: ScaleTransition(
+                      scale: _scaleAnimation,
+                      child: FadeTransition(
+                        opacity: _fadeAnimation,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Heya! Welcome to Set Me Fit',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.zenDots(
+                                fontSize: (screenWidth * 0.08).clamp(24.0, 32.0),
+                                fontWeight: FontWeight.bold,
+                                color: Colors.orange.shade300,
+                                shadows: [
+                                  BoxShadow(color: Colors.orange.shade800, blurRadius: 30, spreadRadius: 5),
+                                  BoxShadow(color: Colors.yellow.shade600, blurRadius: 15),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            Text(
+                              "I am Zain\nYour AI Planner",
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.zenDots(
+                                fontSize: (screenWidth * 0.095).clamp(28.0, 40.0),
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                                height: 1.2,
+                                shadows: [
+                                  BoxShadow(color: Colors.orange.shade700, blurRadius: 40, spreadRadius: 8),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -448,37 +461,63 @@ class _BodyResultsScreenState extends State<BodyResultsScreen>
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 24.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Stack(
-            alignment: Alignment.center,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxWidth = constraints.maxWidth;
+          final gaugeSize = (maxWidth * 0.30).clamp(88.0, 118.0);
+          final gap = (maxWidth * 0.055).clamp(14.0, 24.0);
+          final labelFontSize = (maxWidth * 0.048).clamp(14.0, 18.0);
+          final valueFontSize = (gaugeSize * 0.19).clamp(15.0, 22.0);
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              CustomPaint(
-                size: const Size(120, 120),
-                painter: ElectrifyingGaugePainter(progress: progress),
+              SizedBox(
+                width: gaugeSize,
+                height: gaugeSize,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    CustomPaint(
+                      size: Size(gaugeSize, gaugeSize),
+                      painter: ElectrifyingGaugePainter(progress: progress),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.all(gaugeSize * 0.17),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          isPercentage ? '${(progress * 100).toStringAsFixed(0)}%' : value.toString(),
+                          maxLines: 1,
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.zenDots(
+                            fontSize: valueFontSize,
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            shadows: [BoxShadow(color: Colors.orange.shade600, blurRadius: 8)],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              Text(
-                isPercentage ? '${(progress * 100).toStringAsFixed(0)}%' : value.toString(),
-                style: GoogleFonts.zenDots(
-                  fontSize: 24,
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  shadows: [BoxShadow(color: Colors.orange.shade600, blurRadius: 8)],
+              SizedBox(width: gap),
+              Expanded(
+                child: Text(
+                  title,
+                  softWrap: true,
+                  style: GoogleFonts.zenDots(
+                    fontSize: labelFontSize,
+                    color: Colors.orange.shade400,
+                    fontWeight: FontWeight.bold,
+                    height: 1.25,
+                  ),
                 ),
               ),
             ],
-          ),
-          const SizedBox(width: 24),
-          Text(
-            title,
-            style: GoogleFonts.zenDots(
-              fontSize: 18,
-              color: Colors.orange.shade400,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -520,4 +559,144 @@ class ElectrifyingGaugePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
+
+class _LiquidGlassPlanButton extends StatefulWidget {
+  final VoidCallback onPressed;
+
+  const _LiquidGlassPlanButton({required this.onPressed});
+
+  @override
+  State<_LiquidGlassPlanButton> createState() => _LiquidGlassPlanButtonState();
+}
+
+class _LiquidGlassPlanButtonState extends State<_LiquidGlassPlanButton> {
+  bool _isPressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final borderRadius = BorderRadius.circular(16);
+
+    return AnimatedScale(
+      scale: _isPressed ? 0.97 : 1.0,
+      duration: const Duration(milliseconds: 110),
+      curve: Curves.easeOutCubic,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.orange.shade800.withValues(alpha: _isPressed ? 0.38 : 0.26),
+              blurRadius: _isPressed ? 24 : 18,
+              spreadRadius: _isPressed ? 1.5 : 0.5,
+              offset: const Offset(0, 6),
+            ),
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.45),
+              blurRadius: 14,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: borderRadius,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+            child: Stack(
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 110),
+                  decoration: BoxDecoration(
+                    borderRadius: borderRadius,
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0.0, 0.22, 0.62, 1.0],
+                      colors: [
+                        Colors.white.withValues(alpha: _isPressed ? 0.22 : 0.16),
+                        const Color(0xFF23160D).withValues(alpha: _isPressed ? 0.50 : 0.42),
+                        Colors.black.withValues(alpha: _isPressed ? 0.54 : 0.46),
+                        const Color(0xFF2E1404).withValues(alpha: _isPressed ? 0.50 : 0.42),
+                      ],
+                    ),
+                    border: Border.all(
+                      color: Color.lerp(
+                        Colors.white,
+                        Colors.orange.shade300,
+                        0.45,
+                      )!.withValues(alpha: _isPressed ? 0.52 : 0.34),
+                      width: 1.1,
+                    ),
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      borderRadius: borderRadius,
+                      splashColor: Colors.orange.withValues(alpha: 0.16),
+                      highlightColor: Colors.orange.withValues(alpha: 0.08),
+                      onHighlightChanged: (pressed) {
+                        if (_isPressed != pressed) {
+                          setState(() => _isPressed = pressed);
+                        }
+                      },
+                      onTap: widget.onPressed,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                        child: Center(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'GET STARTED WITH AI PLAN',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.zenDots(
+                                fontSize: 16,
+                                color: Colors.orange.shade500,
+                                fontWeight: FontWeight.bold,
+                                shadows: [
+                                  Shadow(
+                                    color: Colors.black.withValues(alpha: 0.75),
+                                    blurRadius: 8,
+                                  ),
+                                  Shadow(
+                                    color: Colors.orange.shade800.withValues(alpha: 0.5),
+                                    blurRadius: 12,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // Glossy top-edge specular highlight
+                Positioned(
+                  top: 0.8,
+                  left: 16,
+                  right: 16,
+                  height: 1.2,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.transparent,
+                            Colors.white.withValues(alpha: 0.42),
+                            Colors.orange.shade200.withValues(alpha: 0.35),
+                            Colors.white.withValues(alpha: 0.42),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
