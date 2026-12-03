@@ -1,10 +1,11 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'dart:ui';
 import '../login/login_page.dart';
-import 'dart:ui';
+import '../providers/health_score_engine.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
@@ -14,14 +15,14 @@ void main() {
   ));
 }
 
-class UserProfilePage extends StatefulWidget {
+class UserProfilePage extends ConsumerStatefulWidget {
   const UserProfilePage({super.key});
 
   @override
-  State<UserProfilePage> createState() => _UserProfilePageState();
+  ConsumerState<UserProfilePage> createState() => _UserProfilePageState();
 }
 
-class _UserProfilePageState extends State<UserProfilePage> with TickerProviderStateMixin {
+class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerProviderStateMixin {
   final ImagePicker _picker = ImagePicker();
 
   Uint8List? _profileBytes;
@@ -967,7 +968,10 @@ class _UserProfilePageState extends State<UserProfilePage> with TickerProviderSt
                             Positioned(
                               bottom: 5,
                               child: Text(
-                                "$healthScore",
+                                ref.watch(finalScoreProvider).maybeWhen(
+                                      data: (s) => s?.round().toString() ?? '--',
+                                      orElse: () => healthScore == '0' ? '--' : healthScore,
+                                    ),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 20,

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:setmefit/services/health_field_mapper.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 // -------------------------------------------------------------------------
@@ -40,6 +41,14 @@ class VitalsModel extends ChangeNotifier {
       case 'm_len': womensCycleLength = val; break;
       case 'm_flow': womensFlow = val; break;
       case 'm_date': womensLastPeriod = val; break;
+      case 'sugar': sugar = val; break;
+      case 'pulse': pulse = val; break;
+      case 'hba1c': hba1c = val; break;
+      case 'hb': hb = val; break;
+      case 'ldl': ldl = val; break;
+      case 'hdl': hdl = val; break;
+      case 'tri': triglycerides = val; break;
+      case 'tsh': thyroidTSH = val; break;
       default:
       // handle other metrics...
         break;
@@ -165,16 +174,20 @@ class _VitalsPageState extends State<VitalsPage> with TickerProviderStateMixin {
     if (user == null) return;
 
     try {
-      final data = await supabase
+      final rows = await supabase
           .schema('setmefit')
           .from('medical_vitals')
           .select()
           .eq('user_id', user.id)
           .order('updated_at', ascending: false)
-          .limit(1)
-          .maybeSingle();
+          .limit(30);
 
-      if (data != null) {
+      final data = HealthFieldMapper.mergeMedicalVitalsRows(
+        List<Map<String, dynamic>>.from(rows),
+      );
+
+      if (data.isNotEmpty && mounted) {
+        final gastricState = HealthFieldMapper.normalizeGastricSeverity(data['gastric_severity']);
         setState(() {
           model.sugar = data['sugar']?.toString() ?? '--';
           model.systolic = data['systolic']?.toString() ?? '--';
@@ -186,9 +199,17 @@ class _VitalsPageState extends State<VitalsPage> with TickerProviderStateMixin {
           model.hdl = data['hdl']?.toString() ?? '--';
           model.triglycerides = data['triglycerides']?.toString() ?? '--';
           model.thyroidTSH = data['thyroid_tsh']?.toString() ?? '--';
+          if (gastricState.isValid) {
+            model.gastric = gastricState.value != 'none';
+          }
 
-          final DateTime lastUpd = DateTime.parse(data['updated_at']).toLocal();
-          lastUpdatedDisplay = "Last Updated: ${lastUpd.day}/${lastUpd.month}/${lastUpd.year.toString().substring(2)}";
+          final upd = data['updated_at']?.toString();
+          if (upd != null) {
+            final DateTime? lastUpd = DateTime.tryParse(upd)?.toLocal();
+            if (lastUpd != null) {
+              lastUpdatedDisplay = "Last Updated: ${lastUpd.day}/${lastUpd.month}/${lastUpd.year.toString().substring(2)}";
+            }
+          }
         });
       }
     } catch (e) {
@@ -264,7 +285,7 @@ class _VitalsPageState extends State<VitalsPage> with TickerProviderStateMixin {
   }
 
   void _showCenterInput(String title, String field, String current) {
-    TextEditingController c = TextEditingController(text: current);
+    TextEditingController c = TextEditingController(text: current == '--' ? '' : current);
     showDialog(
       context: context,
       builder: (ctx) => Center(
@@ -293,7 +314,24 @@ class _VitalsPageState extends State<VitalsPage> with TickerProviderStateMixin {
                   ),
                   const SizedBox(height: 30),
                   GestureDetector(
-                    onTap: () { model.updateMetric(field, c.text); _sync(field, double.tryParse(c.text) ?? c.text); Navigator.pop(context); },
+                    onTap: () {
+                      final trimmed = c.text.trim();
+                      if (trimmed.isEmpty) {
+                        Navigator.pop(ctx);
+                        return;
+                      }
+                      if (field == 'm_len' || field == 'm_flow' || field == 'm_date') {
+                        model.updateMetric(field, trimmed);
+                        _sync(field, trimmed);
+                        Navigator.pop(ctx);
+                        return;
+                      }
+                      final numVal = double.tryParse(trimmed);
+                      if (numVal == null || numVal <= 0) return;
+                      model.updateMetric(field, trimmed);
+                      _sync(field, numVal);
+                      Navigator.pop(ctx);
+                    },
                     child: Container(
                       height: 60, width: double.infinity,
                       decoration: BoxDecoration(color: Colors.orange, borderRadius: BorderRadius.circular(20)),
@@ -461,11 +499,16 @@ class _VitalsPageState extends State<VitalsPage> with TickerProviderStateMixin {
                   const SizedBox(height: 30),
                   ElevatedButton(
                     onPressed: () {
-                      model.systolic = sysC.text;
-                      model.diastolic = diaC.text;
-                      _sync('systolic', int.tryParse(sysC.text) ?? 0);
-                      _sync('diastolic', int.tryParse(diaC.text) ?? 0);
-                      Navigator.pop(context);
+                      final sys = int.tryParse(sysC.text.trim());
+                      final dia = int.tryParse(diaC.text.trim());
+                      if (sys == null || dia == null || sys < 40 || sys > 300 || dia < 20 || dia > 200 || sys <= dia) {
+                        return;
+                      }
+                      model.systolic = sys.toString();
+                      model.diastolic = dia.toString();
+                      _sync('systolic', sys);
+                      _sync('diastolic', dia);
+                      Navigator.pop(ctx);
                     },
                     child: const Text("CONFIRM"),
                   )

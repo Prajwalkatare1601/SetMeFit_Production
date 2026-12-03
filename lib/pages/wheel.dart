@@ -26,7 +26,7 @@ class WheelWithCenter extends StatefulWidget {
     required this.labels,
     required this.icons,
     required this.visibleScore,
-    required this.delta,
+    this.delta = 0,
     this.minScore = 250,
     this.maxScore = 1000,
     this.selectedIndex = -1,
@@ -393,7 +393,7 @@ class _WheelWithCenterState extends State<WheelWithCenter>
               builder: (context, _) {
                 final displayScore = _scoreAnim.value.isNaN
                     ? 0
-                    : _scoreAnim.value.toInt();
+                    : _scoreAnim.value.round();
                 final percent = _toPercent(displayScore.toDouble());
 
                 return SizedBox(
@@ -401,54 +401,54 @@ class _WheelWithCenterState extends State<WheelWithCenter>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Delta Badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                        decoration: BoxDecoration(
-                          color: (widget.delta >= 0
-                                  ? const Color(0xFF10B981)
-                                  : const Color(0xFFF43F5E))
-                              .withOpacity(0.16),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
+                      if (widget.delta != 0)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                          decoration: BoxDecoration(
                             color: (widget.delta >= 0
                                     ? const Color(0xFF10B981)
                                     : const Color(0xFFF43F5E))
-                                .withOpacity(0.4),
-                            width: 1,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              widget.delta >= 0
-                                  ? Icons.arrow_drop_up_rounded
-                                  : Icons.arrow_drop_down_rounded,
-                              size: 14,
-                              color: widget.delta >= 0
-                                  ? const Color(0xFF10B981)
-                                  : const Color(0xFFF43F5E),
+                                .withOpacity(0.16),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: (widget.delta >= 0
+                                      ? const Color(0xFF10B981)
+                                      : const Color(0xFFF43F5E))
+                                  .withOpacity(0.4),
+                              width: 1,
                             ),
-                            Text(
-                              '${widget.delta >= 0 ? '+' : ''}${widget.delta.toInt()}',
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                widget.delta >= 0
+                                    ? Icons.arrow_drop_up_rounded
+                                    : Icons.arrow_drop_down_rounded,
+                                size: 14,
                                 color: widget.delta >= 0
                                     ? const Color(0xFF10B981)
                                     : const Color(0xFFF43F5E),
                               ),
-                            ),
-                          ],
+                              Text(
+                                '${widget.delta >= 0 ? '+' : ''}${widget.delta.toInt()}',
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: widget.delta >= 0
+                                      ? const Color(0xFF10B981)
+                                      : const Color(0xFFF43F5E),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
 
                       const SizedBox(height: 3),
 
                       // Large Bold Score
                       Text(
-                        displayScore.toString(),
+                        displayScore <= 0 ? '---' : displayScore.toString(),
                         style: const TextStyle(
                           fontSize: 34,
                           fontWeight: FontWeight.w900,

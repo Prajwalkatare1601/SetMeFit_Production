@@ -197,6 +197,30 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
       // Determine the date: use the passed targetDate OR fallback to today
       final finalDateStr = targetDate ?? DateFormat('yyyy-MM-dd').format(DateTime.now());
 
+      final Map<String, dynamic> fields = {};
+      if (_sleepController.text.trim().isNotEmpty) {
+        final v = double.tryParse(_sleepController.text.trim());
+        if (v == null || v < 0 || v > 24) return;
+        fields['sleep_hours'] = v;
+      }
+      if (_meditationController.text.trim().isNotEmpty) {
+        final v = int.tryParse(_meditationController.text.trim());
+        if (v == null || v < 0 || v > 1440) return;
+        fields['meditation_min'] = v;
+      }
+      if (_musicController.text.trim().isNotEmpty) {
+        final v = int.tryParse(_musicController.text.trim());
+        if (v == null || v < 0 || v > 1440) return;
+        fields['music_min'] = v;
+      }
+      if (_activeMetric == 'MOOD' && _moods.contains(_selectedMood)) {
+        fields['happiness_mood'] = _selectedMood;
+      }
+      if (_activeMetric == 'HOBBY' && _hobbyLevels.contains(_selectedHobby)) {
+        fields['hobby_level'] = _selectedHobby;
+      }
+      if (fields.isEmpty) return;
+
       // 1. Check if a record exists for the specific selected date
       final existingLog = await Supabase.instance.client
           .schema('setmefit')
@@ -209,23 +233,8 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
       final Map<String, dynamic> data = {
         'user_id': user.id,
         'log_date': finalDateStr,
+        ...fields,
       };
-
-      if (existingLog == null) {
-        // NEW ENTRY LOGIC: Initialize defaults to avoid nulls
-        data['sleep_hours'] = double.tryParse(_sleepController.text) ?? 0.0;
-        data['meditation_min'] = int.tryParse(_meditationController.text) ?? 0;
-        data['music_min'] = int.tryParse(_musicController.text) ?? 0;
-        data['happiness_mood'] = _selectedMood.isEmpty ? "NA" : _selectedMood;
-        data['hobby_level'] = _selectedHobby.isEmpty ? "NA" : _selectedHobby;
-      } else {
-        // UPDATE LOGIC: Only target the specific metric being edited
-        if (_sleepController.text.isNotEmpty) data['sleep_hours'] = double.tryParse(_sleepController.text);
-        if (_meditationController.text.isNotEmpty) data['meditation_min'] = int.tryParse(_meditationController.text);
-        if (_musicController.text.isNotEmpty) data['music_min'] = int.tryParse(_musicController.text);
-        data['happiness_mood'] = _selectedMood;
-        data['hobby_level'] = _selectedHobby;
-      }
 
       if (existingLog == null) {
         await Supabase.instance.client

@@ -277,9 +277,8 @@ class _ActivityTrackingPageState extends State<ActivityTrackingPage> with Ticker
     final dateStr = DateFormat('yyyy-MM-dd').format(DateTime(_selectedYear, _selectedMonth, idx + 1));
     try {
       final user = Supabase.instance.client.auth.currentUser;
-      final existing = _monthData[idx] ?? {};
-      await _upsertActivityLog(user!.id, dateStr, {
-        ...existing,
+      if (user == null || val == null || (val is num && val < 0)) return;
+      await _upsertActivityLog(user.id, dateStr, {
         key: val,
       });
       _fetchMonthData();
@@ -326,7 +325,8 @@ class _ActivityTrackingPageState extends State<ActivityTrackingPage> with Ticker
       final user = Supabase.instance.client.auth.currentUser;
       if (user == null) return;
 
-      int inputValue = int.tryParse(_dynamicInputController.text) ?? 0;
+      final int? inputValue = int.tryParse(_dynamicInputController.text.trim());
+      if (inputValue == null || inputValue < 0) return;
       String mainCol = "";
       String jsonCol = "";
 
