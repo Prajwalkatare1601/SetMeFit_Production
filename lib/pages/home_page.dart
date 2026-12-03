@@ -13,6 +13,7 @@ import 'tongue.dart';
 import 'chat_page.dart';
 import 'healthscore_report.dart';
 import '/providers/health_score_engine.dart';
+import '/providers/profile_provider.dart';
 import '/features/workout/presentation/workout_screen.dart';
 
 class HomePage extends ConsumerStatefulWidget {
@@ -26,7 +27,6 @@ class HomePage extends ConsumerStatefulWidget {
 class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderStateMixin {
   int selectedIndex = 2;
   final double delta = 5;
-  String firstName = "AGENT";
   late AnimationController _controller;
 
   final labels = ['Activities', 'Well-Being', 'Diet', 'Medical', 'Tongue'];
@@ -41,7 +41,6 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
-    _getFirstName();
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 15), // Slower for premium feel
@@ -52,28 +51,6 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
   void dispose() {
     _controller.dispose();
     super.dispose();
-  }
-
-  Future<void> _getFirstName() async {
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) return;
-
-    try {
-      final data = await Supabase.instance.client
-          .schema('setmefit')
-          .from('profiles')
-          .select('first_name')
-          .eq('id', user.id)
-          .maybeSingle();
-
-      if (mounted) {
-        setState(() {
-          firstName = data?['first_name'] ?? "USER";
-        });
-      }
-    } catch (e) {
-      debugPrint("Error fetching name: $e");
-    }
   }
 
   void _onSliceTap(int idx) {
@@ -143,6 +120,8 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
     final scoreAsync = ref.watch(finalScoreProvider);
     // 2. Watch raw data for roadmap cards
     final dataAsync = ref.watch(healthDataStreamProvider);
+    // 3. Watch authenticated user's profile (nickname)
+    final profileAsync = ref.watch(userProfileProvider);
 
     // Extract values safely
     final double result = scoreAsync.maybeWhen(
@@ -183,6 +162,8 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
         elevation: 0,
         centerTitle: false, // Ensures text stays on the left
         title: RichText(
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           text: TextSpan(
             style: const TextStyle(
               fontWeight: FontWeight.w700,
@@ -192,11 +173,33 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
             ),
             children: [
               const TextSpan(text: 'Hello, '),
-              TextSpan(
-                text: firstName.isNotEmpty ? firstName : "AGENT",
-                style: const TextStyle(color: Colors.cyanAccent),
+              profileAsync.when(
+                loading: () => const WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.cyanAccent,
+                    ),
+                  ),
+                ),
+                error: (_, __) => const TextSpan(
+                  text: 'there',
+                  style: TextStyle(color: Colors.cyanAccent),
+                ),
+                data: (profile) {
+                  final rawNick = profile?['nickname']?.toString().trim();
+                  final display =
+                      (rawNick != null && rawNick.isNotEmpty) ? rawNick : 'there';
+                  return TextSpan(
+                    text: display,
+                    style: const TextStyle(color: Colors.cyanAccent),
+                  );
+                },
               ),
-              const TextSpan(text: ' ! 😊👋'),
+              const TextSpan(text: '! 😊👋'),
             ],
           ),
         ),
@@ -243,7 +246,12 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
           ),
           SafeArea(
             child: RefreshIndicator(
-              onRefresh: () async => ref.refresh(healthDataStreamProvider.future),
+              onRefresh: () async {
+                await Future.wait([
+                  ref.read(userProfileProvider.notifier).refresh(),
+                  ref.refresh(healthDataStreamProvider.future),
+                ]);
+              },
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 child: Column(
@@ -307,7 +315,6 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
   });
 
   Widget _healthStatsGraph(String steps, String sleep, String kcal, String bp, String tongue, double screenWidth) {
-    final userId = Supabase.instance.client.auth.currentUser?.id;
     final String today = DateFormat('yyyy-MM-dd').format(DateTime.now());
     final ValueNotifier<int> activeIndex = ValueNotifier<int>(0);
 
@@ -390,71 +397,41 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
           ),
           const SizedBox(height: 22),
 
-          // NESTED STREAMS FOR DATA
-          StreamBuilder<List<Map<String, dynamic>>>(
-            stream: Supabase.instance.client.schema('setmefit').from('user_targets').stream(primaryKey: ['user_id']).eq('user_id', userId ?? ''),
-            builder: (context, targetSnapshot) {
-              final targetData = targetSnapshot.data?.firstOrNull ?? {};
+          // SHARED REALTIME DATA VIA RIVERPOD (avoids duplicate subscriptions on rebuild)
+          Builder(
+            builder: (context) {
+              final targetData = ref.watch(userTargetsStreamProvider).valueOrNull ?? {};
               final double tCal = (targetData['target_calories'] ?? 2000).toDouble();
               final double tSleep = (targetData['target_sleep'] ?? 8).toDouble();
               final double tSteps = (targetData['target_steps'] ?? 10000).toDouble();
 
-              return StreamBuilder<List<Map<String, dynamic>>>(
-                stream: Supabase.instance.client.schema('setmefit').from('activity_logs').stream(primaryKey: ['id']).order('date', ascending: false).limit(1),
-                builder: (context, activitySnapshot) {
-                  final activityData = activitySnapshot.data?.firstOrNull ?? {};
+              final streamData = ref.watch(healthDataStreamProvider).valueOrNull ?? {};
+              final activityData = Map<String, dynamic>.from(streamData['activity'] ?? {});
+              final wellbeingData = Map<String, dynamic>.from(streamData['wellbeing'] ?? {});
+              final vitalsData = Map<String, dynamic>.from(streamData['vitals'] ?? {});
+              final tongueData = Map<String, dynamic>.from(streamData['tongue'] ?? {});
+              final dietRaw = Map<String, dynamic>.from(streamData['diet'] ?? {});
+              // Validate it's for today
+              final dietData = (dietRaw['log_date'] == today) ? dietRaw : <String, dynamic>{};
 
-                  return StreamBuilder<List<Map<String, dynamic>>>(
-                    stream: Supabase.instance.client.schema('setmefit').from('wellbeing_logs').stream(primaryKey: ['id']).order('log_date', ascending: false).limit(1),
-                    builder: (context, wellbeingSnapshot) {
-                      final wellbeingData = wellbeingSnapshot.data?.firstOrNull ?? {};
+              final combinedData = {
+                'activity': activityData,
+                'wellbeing': wellbeingData,
+                'vitals': vitalsData,
+                'tongue': tongueData,
+                'diet': dietData,
+              };
 
-                      return StreamBuilder<List<Map<String, dynamic>>>(
-                        stream: Supabase.instance.client.schema('setmefit').from('medical_vitals').stream(primaryKey: ['user_id']).order('log_date', ascending: false).limit(1),
-                        builder: (context, vitalsSnapshot) {
-                          final vitalsData = vitalsSnapshot.data?.firstOrNull ?? {};
-
-                          return StreamBuilder<List<Map<String, dynamic>>>(
-                            stream: Supabase.instance.client.schema('setmefit').from('tongue_records').stream(primaryKey: ['id']).order('timestamp', ascending: false).limit(1),
-                            builder: (context, tongueSnapshot) {
-                              final tongueData = tongueSnapshot.data?.firstOrNull ?? {};
-
-                              // DIET LOGS STREAM
-                              return StreamBuilder<List<Map<String, dynamic>>>(
-                                stream: Supabase.instance.client.schema('setmefit').from('diet_logs').stream(primaryKey: ['id']).eq('user_id', userId ?? '').order('log_date', ascending: false).limit(1),
-                                builder: (context, dietSnapshot) {
-                                  final dietRaw = dietSnapshot.data?.firstOrNull ?? {};
-                                  // Validate it's for today
-                                  final dietData = (dietRaw['log_date'] == today) ? dietRaw : {};
-
-                                  final combinedData = {
-                                    'activity': activityData,
-                                    'wellbeing': wellbeingData,
-                                    'vitals': vitalsData,
-                                    'tongue': tongueData,
-                                    'diet': dietData,
-                                  };
-
-                                  return ValueListenableBuilder<int>(
-                                    valueListenable: activeIndex,
-                                    builder: (context, selectedIdx, _) {
-                                      return _buildPitstopRoadmapJourney(
-                                        dbData: combinedData,
-                                        targetCal: tCal,
-                                        targetSleep: tSleep,
-                                        targetSteps: tSteps,
-                                        kcalFallback: kcal,
-                                        selectedIndex: selectedIdx,
-                                      );
-                                    },
-                                  );
-                                },
-                              );
-                            },
-                          );
-                        },
-                      );
-                    },
+              return ValueListenableBuilder<int>(
+                valueListenable: activeIndex,
+                builder: (context, selectedIdx, _) {
+                  return _buildPitstopRoadmapJourney(
+                    dbData: combinedData,
+                    targetCal: tCal,
+                    targetSleep: tSleep,
+                    targetSteps: tSteps,
+                    kcalFallback: kcal,
+                    selectedIndex: selectedIdx,
                   );
                 },
               );
