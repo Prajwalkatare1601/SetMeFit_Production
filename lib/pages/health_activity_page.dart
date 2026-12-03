@@ -13,6 +13,19 @@ import '../services/health_connect_service.dart';
 import 'package:health/health.dart';
 
 class ActivityTrackingPage extends StatefulWidget {
+  final List<Map<String, dynamic>?>? initialMonthData;
+  final Map<String, dynamic>? initialUserProfile;
+  final Map<String, double>? initialUserTargets;
+  final bool skipInitialFetches;
+
+  const ActivityTrackingPage({
+    super.key,
+    this.initialMonthData,
+    this.initialUserProfile,
+    this.initialUserTargets,
+    this.skipInitialFetches = false,
+  });
+
   @override
   _ActivityTrackingPageState createState() => _ActivityTrackingPageState();
 }
@@ -115,10 +128,22 @@ class _ActivityTrackingPageState extends State<ActivityTrackingPage> with Ticker
       duration: const Duration(seconds: 10),
     )..repeat();
 
-    _fetchMonthData();
-    _fetchUserTargets();
-    _fetchUserProfile();
-    _checkHealthConnectStatus();
+    if (widget.initialMonthData != null) {
+      _monthData = widget.initialMonthData!;
+    }
+    if (widget.initialUserTargets != null) {
+      _userTargets = widget.initialUserTargets!;
+    }
+    if (widget.initialUserProfile != null) {
+      _userProfile = widget.initialUserProfile!;
+    }
+
+    if (!widget.skipInitialFetches) {
+      _fetchMonthData();
+      _fetchUserTargets();
+      _fetchUserProfile();
+      _checkHealthConnectStatus();
+    }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToActiveDay();
@@ -547,8 +572,8 @@ class _ActivityTrackingPageState extends State<ActivityTrackingPage> with Ticker
   Widget _buildTopSummarySection() {
     if (_monthData.isEmpty || _activeDayIndex >= _monthData.length) {
       return const SizedBox(
-          height: 220,
-          child: Center(child: CircularProgressIndicator(color: Colors.orangeAccent))
+        height: 200,
+        child: Center(child: CircularProgressIndicator(color: Colors.orangeAccent)),
       );
     }
     final data = _monthData[_activeDayIndex] ?? {};
@@ -559,52 +584,110 @@ class _ActivityTrackingPageState extends State<ActivityTrackingPage> with Ticker
       "yoga_min": (data['yoga_min'] ?? 0).toDouble(),
     };
 
+    final mediaQuery = MediaQuery.of(context);
+    final screenSize = mediaQuery.size;
+    final textScale = mediaQuery.textScaler.scale(1.0);
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       decoration: BoxDecoration(
-          gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.orangeAccent.withOpacity(0.05), Colors.transparent]
-          )
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.orangeAccent.withOpacity(0.05), Colors.transparent],
+        ),
       ),
-      child: Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final double availableWidth = constraints.maxWidth;
+          // Switch to stacked layout on compact screens or high accessibility text scale
+          // so AGENT, metrics, and the activity circle never clip or overlap.
+          final bool useVerticalLayout =
+              availableWidth < 310 || (availableWidth / textScale) < 285;
+
+          if (useVerticalLayout) {
+            final double circleDiameter = math
+                .min(availableWidth * 0.64, screenSize.height * 0.28)
+                .clamp(156.0, 210.0);
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _buildActivityCircle(circleDiameter, currentValues),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: _buildAgentInfoPanel(isCompactStacked: true),
+                ),
+              ],
+            );
+          }
+
+          final double gap = (availableWidth * 0.045).clamp(12.0, 24.0);
+          final double maxCircleByHeight = screenSize.height * 0.27;
+          final double maxCircleByWidth = availableWidth * 0.52;
+          final double circleDiameter = math
+              .min(maxCircleByWidth, maxCircleByHeight)
+              .clamp(150.0, 208.0);
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              _buildActivityCircle(circleDiameter, currentValues),
+              SizedBox(width: gap),
+              Expanded(
+                child: _buildAgentInfoPanel(isCompactStacked: false),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildActivityCircle(double diameter, Map<String, double> currentValues) {
+    final double strokeWidth = (diameter * 0.024).clamp(3.6, 6.0);
+    final double ringGap = (diameter * 0.012).clamp(1.8, 3.2);
+    final double ringStep = strokeWidth + ringGap;
+    final double glowMargin = diameter * 0.015;
+    final double outerRadius = (diameter / 2) - (strokeWidth / 2) - glowMargin;
+    final double innerEdgeRadius =
+        outerRadius - (3 * ringStep) - (strokeWidth / 2) - glowMargin;
+
+    final double innerBoxWidth = (innerEdgeRadius * 1.54).clamp(80.0, diameter);
+    final double innerBoxHeight = (innerEdgeRadius * 1.18).clamp(60.0, diameter);
+
+    return SizedBox(
+      height: diameter,
+      width: diameter,
+      child: Stack(
+        alignment: Alignment.center,
         children: [
-          const SizedBox(width: 20),
-          // Left: Expanded Spiral Rings
-          SizedBox(
-            height: 220, // Increased Size
-            width: 220,
+          Positioned.fill(
             child: AnimatedBuilder(
-                animation: _bgAnimationController,
-                builder: (context, child) {
-                  return CustomPaint(
-                    painter: SpiralRingPainter(
-                        values: currentValues,
-                        targets: _userTargets,
-                        animationValue: _bgAnimationController.value // Link glow to existing animation
-                    ),
-                  );
-                }
+              animation: _bgAnimationController,
+              builder: (context, child) {
+                return CustomPaint(
+                  painter: SpiralRingPainter(
+                    values: currentValues,
+                    targets: _userTargets,
+                    animationValue: _bgAnimationController.value,
+                    strokeWidth: strokeWidth,
+                    ringGap: ringGap,
+                    glowMargin: glowMargin,
+                  ),
+                );
+              },
             ),
           ),
-          const SizedBox(width: 50),
-          // Right: Profile Information
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _userProfile['nickname']?.toString().toUpperCase() ?? "AGENT",
-                  style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: -1),
-                ),
-                const SizedBox(height: 5),
-                Container(height: 3, width: 40, color: Colors.cyanAccent),
-                const SizedBox(height: 15),
-                _profileMetricTile("BMI", "${_userProfile['bmi'] ?? '--'}", Icons.man),
-                _profileMetricTile("WEIGHT", "${_userProfile['weight'] ?? '--'} KG", Icons.monitor_weight),
-                _profileMetricTile("GOAL", "${_userProfile['goal'] ?? 'MAINTAIN'}", Icons.flag),
-              ],
+          SizedBox(
+            width: innerBoxWidth,
+            height: innerBoxHeight,
+            child: MediaQuery.withClampedTextScaling(
+              minScaleFactor: 0.9,
+              maxScaleFactor: 1.12,
+              child: _buildCircleInnerMetrics(diameter, currentValues),
             ),
           ),
         ],
@@ -612,20 +695,168 @@ class _ActivityTrackingPageState extends State<ActivityTrackingPage> with Ticker
     );
   }
 
-  Widget _profileMetricTile(String label, String value, IconData icon) {
+  Widget _buildCircleInnerMetrics(double diameter, Map<String, double> currentValues) {
+    final double iconSize = (diameter * 0.052).clamp(8.5, 11.5);
+    final double labelFontSize = (diameter * 0.044).clamp(7.5, 9.5);
+    final double valueFontSize = (diameter * 0.047).clamp(8.0, 10.0);
+
+    final pillars = [
+      {
+        'key': 'steps',
+        'color': Colors.cyanAccent,
+        'icon': Icons.directions_walk,
+        'label': 'STEPS',
+        'suffix': '',
+      },
+      {
+        'key': 'gym_min',
+        'color': Colors.orange,
+        'icon': Icons.fitness_center,
+        'label': 'GYM',
+        'suffix': 'm',
+      },
+      {
+        'key': 'sports_min',
+        'color': Colors.yellowAccent,
+        'icon': Icons.sports_soccer,
+        'label': 'SPORTS',
+        'suffix': 'm',
+      },
+      {
+        'key': 'yoga_min',
+        'color': Colors.orangeAccent,
+        'icon': Icons.self_improvement,
+        'label': 'YOGA',
+        'suffix': 'm',
+      },
+    ];
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: pillars.map((p) {
+        final key = p['key'] as String;
+        final color = p['color'] as Color;
+        final icon = p['icon'] as IconData;
+        final label = p['label'] as String;
+        final suffix = p['suffix'] as String;
+        final int value = (currentValues[key] ?? 0).toInt();
+        final int target = (_userTargets[key] ?? 1.0).toInt();
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(icon, color: color, size: iconSize),
+            const SizedBox(width: 3),
+            Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: labelFontSize,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.3,
+              ),
+            ),
+            const SizedBox(width: 3),
+            Expanded(
+              child: Text(
+                "$value/$target$suffix",
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: valueFontSize,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ],
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildAgentInfoPanel({required bool isCompactStacked}) {
+    final String agentName =
+        _userProfile['nickname']?.toString().trim().isNotEmpty == true
+            ? _userProfile['nickname'].toString().toUpperCase()
+            : "AGENT";
+
+    return Column(
+      crossAxisAlignment:
+          isCompactStacked ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          agentName,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: isCompactStacked ? 24 : 22,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -0.5,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Container(height: 3, width: 40, color: Colors.cyanAccent),
+        const SizedBox(height: 12),
+        if (isCompactStacked)
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 16,
+            runSpacing: 8,
+            children: [
+              _profileMetricTile("BMI", "${_userProfile['bmi'] ?? '--'}", Icons.man, compact: true),
+              _profileMetricTile("WEIGHT", "${_userProfile['weight'] ?? '--'} KG", Icons.monitor_weight, compact: true),
+              _profileMetricTile("GOAL", "${_userProfile['goal'] ?? 'MAINTAIN'}", Icons.flag, compact: true),
+            ],
+          )
+        else ...[
+          _profileMetricTile("BMI", "${_userProfile['bmi'] ?? '--'}", Icons.man),
+          _profileMetricTile("WEIGHT", "${_userProfile['weight'] ?? '--'} KG", Icons.monitor_weight),
+          _profileMetricTile("GOAL", "${_userProfile['goal'] ?? 'MAINTAIN'}", Icons.flag),
+        ],
+      ],
+    );
+  }
+
+  Widget _profileMetricTile(String label, String value, IconData icon, {bool compact = false}) {
+    final textColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white38, fontSize: 11, fontWeight: FontWeight.bold),
+        ),
+        Text(
+          value,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.orangeAccent, fontSize: 13, fontWeight: FontWeight.bold),
+        ),
+      ],
+    );
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
+        mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: Colors.white24, size: 14),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: const TextStyle(color: Colors.white38, fontSize: 12, fontWeight: FontWeight.bold)),
-              Text(value, style: const TextStyle(color: Colors.orangeAccent, fontSize: 14, fontWeight: FontWeight.bold)),
-            ],
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(icon, color: Colors.white24, size: 14),
           ),
+          const SizedBox(width: 8),
+          if (compact) Flexible(child: textColumn) else Expanded(child: textColumn),
         ],
       ),
     );
@@ -985,11 +1216,22 @@ class _ActivityTrackingPageState extends State<ActivityTrackingPage> with Ticker
         children: [
           IconButton(icon: const Icon(Icons.arrow_back, color: Colors.orangeAccent, size: 20), onPressed: () => Navigator.pop(context)),
           const SizedBox(width: 5),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text("FITNESS CORE | HEALTH PILLAR", style: TextStyle(color: Colors.orangeAccent, letterSpacing: 4, fontSize: 10)),
-            const Text("ACTIVITY TRACKING PAGE", style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
-          ]),
-          const Spacer(),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text(
+                "FITNESS CORE | HEALTH PILLAR",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.orangeAccent, letterSpacing: 3, fontSize: 10),
+              ),
+              const Text(
+                "ACTIVITY TRACKING PAGE",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900),
+              ),
+            ]),
+          ),
           IconButton(icon: const Icon(Icons.refresh, color: Colors.orangeAccent), onPressed: _fetchMonthData),
         ],
       ),
@@ -1010,7 +1252,15 @@ class _ActivityTrackingPageState extends State<ActivityTrackingPage> with Ticker
               icon: Icon(Icons.arrow_back_ios, color: canGoBack ? Colors.orangeAccent : Colors.white30, size: 20),
               onPressed: canGoBack ? () => _changeMonth(-1) : null
           ),
-          Text(monthStr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 2)),
+          Expanded(
+            child: Text(
+              monthStr,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 2),
+            ),
+          ),
           IconButton(
               icon: Icon(Icons.arrow_forward_ios, color: canGoForward ? Colors.orangeAccent : Colors.white30, size: 20),
               onPressed: canGoForward ? () => _changeMonth(1) : null
@@ -1164,43 +1414,68 @@ class _ActivityTrackingPageState extends State<ActivityTrackingPage> with Ticker
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(label, style: const TextStyle(color: Colors.yellow, fontSize: 18, fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 0.5),
-                          Row(
-                            children: [
-                              Icon(icon, color: Colors.orange[900], size: 22),
-                              const SizedBox(width: 4),
-                              Text("$val/ ${targetValue.toInt()}", style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
-                            ],
-                          ),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(color: Colors.black.withOpacity(0.5), borderRadius: BorderRadius.circular(10)),
-                        child: Text("🔥 ${calories.toInt()} KCAL BURNT", style: const TextStyle(color: Colors.orangeAccent, fontSize: 10, fontWeight: FontWeight.w900)),
-                      ),
-                      const SizedBox(width: 4),
-                      if ((isToday || isEditable) && !disableEdit)
-                        GestureDetector(
-                          onTap: () => _showEdit(
-                            key,
-                            idx,
-                            val,
-                            subKey: subKey,
-                            jsonColumn: jsonColumn,
-                          ),
-                          child: Row(
-                            children: [
-                              Text("EDIT", style: TextStyle(color: Colors.orangeAccent.withOpacity(0.9), fontSize: 10, fontWeight: FontWeight.bold)),
-                              const SizedBox(width: 2),
-                              Icon(Icons.edit_note, color: Colors.orangeAccent.withOpacity(0.9), size: 20),
-                            ],
-                          ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.yellow, fontSize: 18, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 0.5),
+                            Row(
+                              children: [
+                                Icon(icon, color: Colors.orange[900], size: 22),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    "$val/ ${targetValue.toInt()}",
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(color: Colors.black.withOpacity(0.5), borderRadius: BorderRadius.circular(10)),
+                              child: Text("🔥 ${calories.toInt()} KCAL BURNT", style: const TextStyle(color: Colors.orangeAccent, fontSize: 10, fontWeight: FontWeight.w900)),
+                            ),
+                            if ((isToday || isEditable) && !disableEdit)
+                              GestureDetector(
+                                onTap: () => _showEdit(
+                                  key,
+                                  idx,
+                                  val,
+                                  subKey: subKey,
+                                  jsonColumn: jsonColumn,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text("EDIT", style: TextStyle(color: Colors.orangeAccent.withOpacity(0.9), fontSize: 10, fontWeight: FontWeight.bold)),
+                                    const SizedBox(width: 2),
+                                    Icon(Icons.edit_note, color: Colors.orangeAccent.withOpacity(0.9), size: 20),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                   const Spacer(),
@@ -1659,10 +1934,13 @@ class _ActivityTrackingPageState extends State<ActivityTrackingPage> with Ticker
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: Colors.white10),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
+            child: LayoutBuilder(
+              builder: (context, innerConstraints) {
+                final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                final bool stackSyncRow =
+                    innerConstraints.maxWidth < 250 || (innerConstraints.maxWidth / textScale) < 235;
+
+                final stepsSummary = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
@@ -1684,8 +1962,9 @@ class _ActivityTrackingPageState extends State<ActivityTrackingPage> with Ticker
                       ),
                     ),
                   ],
-                ),
-                ElevatedButton.icon(
+                );
+
+                final syncButton = ElevatedButton.icon(
                   onPressed: (_isHcLoading || isUnavailable) ? null : _syncHealthConnectSteps,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.orangeAccent,
@@ -1700,8 +1979,28 @@ class _ActivityTrackingPageState extends State<ActivityTrackingPage> with Ticker
                     "SYNC HEALTH DATA",
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                   ),
-                ),
-              ],
+                );
+
+                if (stackSyncRow) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      stepsSummary,
+                      const SizedBox(height: 10),
+                      syncButton,
+                    ],
+                  );
+                }
+
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(child: stepsSummary),
+                    const SizedBox(width: 8),
+                    syncButton,
+                  ],
+                );
+              },
             ),
           ),
           const SizedBox(height: 14),
@@ -1995,70 +2294,78 @@ class SpiralRingPainter extends CustomPainter {
   final Map<String, double> values;
   final Map<String, double> targets;
   final double animationValue; // Linked to a controller for pulsing effect
+  final double strokeWidth;
+  final double ringGap;
+  final double glowMargin;
 
   SpiralRingPainter({
     required this.values,
     required this.targets,
-    required this.animationValue
+    required this.animationValue,
+    this.strokeWidth = 5.0,
+    this.ringGap = 2.5,
+    this.glowMargin = 3.0,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    final double diameter = math.min(size.width, size.height);
     final center = Offset(size.width / 2, size.height / 2);
-    const double strokeWidth = 14.0;
-    const double spacing = 14.0;
+    final double ringStep = strokeWidth + ringGap;
+    final double outerRadius = (diameter / 2) - (strokeWidth / 2) - glowMargin;
+
+    // Preserve dark circular backdrop inside the outer cyan glow
+    canvas.drawCircle(
+      center,
+      outerRadius,
+      Paint()..color = const Color(0xFF0A0A0A).withOpacity(0.85),
+    );
 
     final pillars = [
-      {'key': 'steps', 'color': Colors.cyanAccent, 'icon': Icons.directions_walk, 'label': 'STEPS'},
-      {'key': 'gym_min', 'color': Colors.orange, 'icon': Icons.fitness_center, 'label': 'GYM'},
-      {'key': 'sports_min', 'color': Colors.yellowAccent, 'icon': Icons.sports_soccer, 'label': 'SPORTS'},
-      {'key': 'yoga_min', 'color': Colors.orangeAccent, 'icon': Icons.self_improvement, 'label': 'YOGA'},
+      {'key': 'steps', 'color': Colors.cyanAccent},
+      {'key': 'gym_min', 'color': Colors.orange},
+      {'key': 'sports_min', 'color': Colors.yellowAccent},
+      {'key': 'yoga_min', 'color': Colors.orangeAccent},
     ];
 
     for (int i = 0; i < pillars.length; i++) {
       final p = pillars[i];
-      final double radius = (size.width / 2) - (i * (strokeWidth + spacing));
+      final double radius = outerRadius - (i * ringStep);
+      if (radius <= 0) continue;
+
       final double target = targets[p['key']] ?? 1.0;
       final double value = (values[p['key']] ?? 0.0).toDouble();
       final double progress = (target > 0) ? (value / target).clamp(0.0, 1.0) : 0.0;
       final Color baseColor = p['color'] as Color;
 
-      // 1. Draw Track
-      canvas.drawCircle(center, radius, Paint()..color = Colors.white.withOpacity(0.05)..style = PaintingStyle.stroke..strokeWidth = strokeWidth);
-
-      // 2. Draw Progress with Pulsing Glow
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: radius),
-        -math.pi / 2,
-        2 * math.pi * progress,
-        false,
+      // 1. Draw Track (subtle cyan outer rim on outer ring, dark track on inner rings)
+      canvas.drawCircle(
+        center,
+        radius,
         Paint()
-          ..color = baseColor.withOpacity(0.8)
+          ..color = i == 0
+              ? Colors.cyanAccent.withOpacity(0.28)
+              : Colors.white.withOpacity(0.06)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = strokeWidth
-          ..strokeCap = StrokeCap.round
-          ..maskFilter = MaskFilter.blur(BlurStyle.solid, 2 + (animationValue * 4)), // Pulsing Glow
+          ..strokeWidth = strokeWidth,
       );
 
-      // 3. Draw Icon & HUD Text
-      _drawHUDText(canvas, center, radius, p['icon'] as IconData, p['label'] as String, "${value.toInt()}/${target.toInt()}");
+      // 2. Draw Progress with Pulsing Glow
+      if (progress > 0) {
+        canvas.drawArc(
+          Rect.fromCircle(center: center, radius: radius),
+          -math.pi / 2,
+          2 * math.pi * progress,
+          false,
+          Paint()
+            ..color = baseColor.withOpacity(0.85)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = strokeWidth
+            ..strokeCap = StrokeCap.round
+            ..maskFilter = MaskFilter.blur(BlurStyle.solid, 2 + (animationValue * 3.5)),
+        );
+      }
     }
-  }
-
-  void _drawHUDText(Canvas canvas, Offset center, double radius, IconData icon, String label, String metrics) {
-    final TextPainter tp = TextPainter(textDirection: ui.TextDirection.ltr);
-
-    tp.text = TextSpan(
-      children: [
-        TextSpan(text: String.fromCharCode(icon.codePoint), style: TextStyle(fontSize: 13, fontFamily: icon.fontFamily, package: icon.fontPackage, color: Colors.white)),
-        TextSpan(text: "  $label :", style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 1)),
-        TextSpan(text: "$metrics min", style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w900)),
-      ],
-      style: const TextStyle(shadows: [Shadow(blurRadius: 4, color: Colors.black)]),
-    );
-
-    tp.layout();
-    tp.paint(canvas, Offset(center.dx - 8, center.dy - radius - (tp.height / 2)));
   }
 
   @override
