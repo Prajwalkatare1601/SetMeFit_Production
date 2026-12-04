@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'realtime_table_stream.dart';
 
 class TargetService {
   final _supabase = Supabase.instance.client;
@@ -20,14 +21,14 @@ class TargetService {
     });
   }
 
-  // Stream to listen to real-time changes
+  // Stream to listen to real-time changes safely
   Stream<Map<String, dynamic>> watchTargets() {
     final user = _supabase.auth.currentUser;
-    return _supabase
-        .schema('setmefit')
-        .from('user_targets')
-        .stream(primaryKey: ['user_id'])
-        .eq('user_id', user?.id ?? '')
-        .map((data) => data.isNotEmpty ? data.first : {});
+    return resilientLatestRowStream(
+      client: _supabase,
+      table: 'user_targets',
+      userId: user?.id,
+      filterCol: 'user_id',
+    );
   }
 }

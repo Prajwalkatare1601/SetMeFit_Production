@@ -6,6 +6,7 @@ import 'package:setmefit/pages/healthscore_report.dart';
 import 'package:setmefit/pages/home_page.dart';
 import 'package:setmefit/pages/wheel.dart';
 import 'package:setmefit/providers/health_score_engine.dart';
+import 'package:setmefit/providers/profile_provider.dart';
 import 'package:setmefit/services/health_field_mapper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -83,6 +84,12 @@ void main() {
         overrides: [
           authUserIdProvider.overrideWith((ref) => Stream.value(ref.watch(_mockAuthUserProvider))),
           initialHealthScoreProvider.overrideWith((ref) async => null),
+          userProfileProvider.overrideWith(
+            (ref) => UserProfileNotifier(
+              ref,
+              fetchOverride: (uid) async => {'id': uid, 'nickname': 'Tester'},
+            ),
+          ),
           normalizedHealthDataProvider.overrideWith((ref) {
             final uid = ref.watch(authUserIdProvider).valueOrNull;
             if (uid == 'user-a') return Stream.value(userAData);

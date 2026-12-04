@@ -6,12 +6,15 @@ import 'package:flutter/cupertino.dart';
 import 'dart:ui';
 import '../login/login_page.dart';
 import '../providers/health_score_engine.dart';
+import '../providers/profile_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
-  runApp(const MaterialApp(
-    debugShowCheckedModeBanner: false,
-    home: UserProfilePage(),
+  runApp(const ProviderScope(
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: UserProfilePage(),
+    ),
   ));
 }
 
@@ -29,50 +32,14 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
   Uint8List? _backgroundBytes;
   Map<String, dynamic>? _cardAvatar;
 
-  String userName = 'YOUR_USER_NAME';
-  String firstName = "";
-  String nickName = "";
-  String lastName = "";
   String userBio = 'Bio-Metric Status: Optimal. Neural Link: Stable. Current Objective: Peak Physical Transcendence.';
-  String userAge = 'NM';
-  String userGender = 'NM';
-  String userHeight = '0';
-  String userWeight = '0';
-  String userGoal = 'NA';
-  String healthScore = '0';
-  double userBMI = 0.0;
 
-  String userDOB = ""; // Add this to your State class variables
-
-  Future<void> _fetchUserData() async {
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) return;
-
-    try {
-      final data = await Supabase.instance.client
-          .schema('setmefit')
-          .from('profiles')
-          .select()
-          .eq('id', user.id)
-          .maybeSingle();
-
-      if (!mounted) return;
-      setState(() {
-        firstName = data?['first_name'] ?? "USER";
-        lastName = data?['last_name'] ?? "X";
-        nickName = data?['nickname'] ?? "X";
-        userAge = data?['age']?.toString() ?? "0";
-        userHeight = data?['height']?.toString() ?? "0";
-        userWeight = data?['weight']?.toString() ?? "0";
-        userGender = data?['gender'] ?? "N/A";
-        userGoal = data?['goal'] ?? "N/A";
-        userBMI = (data?['bmi'] ?? 0.0).toDouble();
-        healthScore = data?['health_score']?.toString() ?? "0";
-        userDOB = data?['dob'] ?? "NOT_SET";
-      });
-    } catch (e) {
-      debugPrint("Error fetching profile: \$e");
-    }
+  String _resolveDisplayNickname(Map<String, dynamic>? profile) {
+    final rawNick = profile?['nickname']?.toString().trim();
+    if (rawNick != null && rawNick.isNotEmpty) return rawNick;
+    final rawFirst = profile?['first_name']?.toString().trim();
+    if (rawFirst != null && rawFirst.isNotEmpty) return rawFirst;
+    return 'AGENT';
   }
 
   List<Map<String, dynamic>> userAchievements = [
@@ -177,7 +144,6 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
   @override
   void initState() {
     super.initState();
-    _fetchUserData();
     _rocketController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3000),
@@ -433,14 +399,25 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) return;
 
-    final TextEditingController firstNameController = TextEditingController(text: firstName);
-    final TextEditingController lastNameController = TextEditingController(text: lastName);
-    final TextEditingController nickNameController = TextEditingController(text: nickName);
-    final TextEditingController heightController = TextEditingController(text: userHeight);
-    final TextEditingController weightController = TextEditingController(text: userWeight);
+    final profile = ref.read(userProfileProvider).valueOrNull;
+    final currentFirstName = profile?['first_name']?.toString().trim() ?? '';
+    final currentLastName = profile?['last_name']?.toString().trim() ?? '';
+    final currentNickName = profile?['nickname']?.toString().trim() ?? '';
+    final currentHeight = profile?['height']?.toString() ?? '0';
+    final currentWeight = profile?['weight']?.toString() ?? '0';
+    final currentGoal = profile?['goal']?.toString() ?? 'N/A';
+    final currentDOB = profile?['dob']?.toString() ?? 'NOT_SET';
+    final currentAge = profile?['age']?.toString() ?? '0';
+    final currentGender = profile?['gender']?.toString() ?? 'N/A';
 
-    String? selectedGoal = ["Lose Weight", "Gain Weight", "Maintain Weight"].contains(userGoal)
-        ? userGoal
+    final TextEditingController firstNameController = TextEditingController(text: currentFirstName);
+    final TextEditingController lastNameController = TextEditingController(text: currentLastName);
+    final TextEditingController nickNameController = TextEditingController(text: currentNickName);
+    final TextEditingController heightController = TextEditingController(text: currentHeight);
+    final TextEditingController weightController = TextEditingController(text: currentWeight);
+
+    String? selectedGoal = ["Lose Weight", "Gain Weight", "Maintain Weight"].contains(currentGoal)
+        ? currentGoal
         : "Maintain Weight";
 
     showDialog(
@@ -489,9 +466,9 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                _buildLockedData("DOB", userDOB),
-                                _buildLockedData("AGE", userAge),
-                                _buildLockedData("GENDER", userGender),
+                                _buildLockedData("DOB", currentDOB),
+                                _buildLockedData("AGE", currentAge),
+                                _buildLockedData("GENDER", currentGender),
                               ],
                             ),
                           ],
@@ -546,19 +523,26 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
                           bmiValue = double.parse(bmiValue.toStringAsFixed(1));
 
                           try {
-                            await Supabase.instance.client.schema('setmefit').from('profiles').update({
-                              'first_name': firstNameController.text.trim(),
-                              'last_name': lastNameController.text.trim(),
-                              'nickname': nickNameController.text.trim(),
+                            final updatedFirst = firstNameController.text.trim();
+                            final updatedLast = lastNameController.text.trim();
+                            final updatedNick = nickNameController.text.trim();
+                            final updates = {
+                              'first_name': updatedFirst,
+                              'last_name': updatedLast,
+                              'nickname': updatedNick,
                               'goal': selectedGoal,
                               'height': h,
                               'weight': w,
                               'bmi': bmiValue,
+                            };
+                            await Supabase.instance.client.schema('setmefit').from('profiles').update(
+                              updates,
                               // Note: age, dob, and gender are excluded from update
                               // to prevent any edit access as requested.
-                            }).eq('id', user.id);
+                            ).eq('id', user.id);
 
-                            await _fetchUserData();
+                            ref.read(userProfileProvider.notifier).updateProfileLocally(updates);
+                            await ref.read(userProfileProvider.notifier).refresh();
 
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
@@ -635,6 +619,7 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
   }
 
   void _showAvatarSelector() {
+    final userGender = ref.read(userProfileProvider).valueOrNull?['gender']?.toString() ?? '';
     _isMaleSection = (userGender == 'Male');
     _showNeonDialog(
       title: "SELECT_AVATAR_PROTOCOL",
@@ -860,7 +845,31 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
     );
   }
 
-  Widget _buildAgentIdSection() {
+  Widget _buildAgentIdSection(Map<String, dynamic>? profile) {
+    final firstName = (profile?['first_name']?.toString().trim().isNotEmpty ?? false)
+        ? profile!['first_name'].toString().trim()
+        : 'USER';
+    final lastName = (profile?['last_name']?.toString().trim().isNotEmpty ?? false)
+        ? profile!['last_name'].toString().trim()
+        : 'X';
+    final fullName = "$firstName $lastName".toUpperCase();
+    final userAge = profile?['age']?.toString() ?? '0';
+    final userHeight = profile?['height']?.toString() ?? '0';
+    final userWeight = profile?['weight']?.toString() ?? '0';
+    final userGender = profile?['gender']?.toString() ?? 'N/A';
+    final userGoal = profile?['goal']?.toString() ?? 'N/A';
+    final userBMI = (profile?['bmi'] is num)
+        ? (profile!['bmi'] as num).toDouble()
+        : double.tryParse(profile?['bmi']?.toString() ?? '') ?? 0.0;
+    final String storedHealthScore = profile?['health_score']?.toString() ?? '0';
+    final String healthScore = ref.watch(finalScoreProvider).maybeWhen(
+          data: (s) {
+            if (s != null) return s.round().toString();
+            return storedHealthScore == '0' ? '--' : storedHealthScore;
+          },
+          orElse: () => storedHealthScore == '0' ? '--' : storedHealthScore,
+        );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -869,145 +878,320 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
           style: TextStyle(color: Colors.cyanAccent, fontSize: 12, letterSpacing: 3, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.03),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.cyanAccent.withOpacity(0.25), width: 1.2),
-          ),
-          child: Row(
-            children: [
-              Column(
-                children: [
-                  Container(
-                    width: 88,
-                    height: 88,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _cardAvatar != null ? (_cardAvatar!['color'] as Color).withOpacity(0.22) : Colors.white10,
-                      border: Border.all(
-                        color: _cardAvatar != null ? _cardAvatar!['color'] as Color : Colors.white30,
-                        width: 3,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: (_cardAvatar?['color'] as Color? ?? Colors.cyanAccent).withOpacity(0.3),
-                          blurRadius: 12,
-                        )
-                      ],
-                    ),
-                    child: _cardAvatar != null
-                        ? Center(
-                      child: Text(
-                        _cardAvatar!['emoji'],
-                        style: const TextStyle(fontSize: 52),
-                      ),
-                    )
-                        : const Icon(Icons.person, color: Colors.white38, size: 48),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    "$firstName $lastName".toUpperCase(),
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 2),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final cardWidth = constraints.maxWidth;
+            final textScale = (MediaQuery.textScalerOf(context).scale(14.0) / 14.0).clamp(1.0, 2.5);
+            final effectiveWidth = cardWidth / textScale;
+            // Keep centered avatar + 2-column layout across phone widths; use side-by-side only on tablet/wide viewports.
+            final isPhoneOrCompact = cardWidth < 460 || effectiveWidth < 420;
+            final horizontalPad = cardWidth < 335 ? 16.0 : 20.0;
+
+            return Container(
+              width: double.infinity,
+              padding: EdgeInsets.symmetric(horizontal: horizontalPad, vertical: 18),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.03),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: Colors.cyanAccent.withOpacity(0.25), width: 1.2),
               ),
-              const SizedBox(width: 24),
-              Expanded(
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              child: LayoutBuilder(
+                builder: (context, innerConstraints) {
+                  final innerWidth = innerConstraints.maxWidth;
+                  final innerEffectiveWidth = innerWidth / textScale;
+                  final metricItems = [
+                    _buildInfoField("Age", userAge),
+                    _buildInfoField("Gender", userGender),
+                    _buildInfoField("Height", "$userHeight cm"),
+                    _buildInfoField("Weight", "$userWeight Kg"),
+                  ];
+
+                  if (isPhoneOrCompact) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _buildInfoField("Age", userAge),
-                        _buildInfoField("Gender", userGender),
-                        _buildInfoField("Height", "$userHeight cm"),
-                        _buildInfoField("Weight", "$userWeight Kg"),
+                        Center(
+                          child: _buildAgentAvatar(
+                            fullName,
+                            avatarSize: 80,
+                            maxLabelWidth: innerWidth,
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        _buildResponsiveInfoGrid(items: metricItems, columns: 2),
+                        const SizedBox(height: 18),
+                        _buildSummaryMetricsSection(
+                          bmi: userBMI.toStringAsFixed(1),
+                          goal: userGoal,
+                          healthScore: healthScore,
+                          effectiveWidth: innerEffectiveWidth,
+                        ),
                       ],
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        _buildInfoField("BMI", userBMI.toStringAsFixed(1)),
-                        _buildInfoField("Goal", userGoal, isHighlighted: true),
-                        Stack(
-                          alignment: Alignment.center,
+                    );
+                  }
+
+                  final avatarColumnWidth = 116.0;
+                  final avatarSize = 88.0;
+                  final gap = 24.0;
+                  final rightWidth = (innerWidth - avatarColumnWidth - gap).clamp(120.0, double.infinity);
+                  final rightEffectiveWidth = rightWidth / textScale;
+                  final gridColumns = rightEffectiveWidth >= 290 ? 4 : 2;
+
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: avatarColumnWidth),
+                        child: _buildAgentAvatar(
+                          fullName,
+                          avatarSize: avatarSize,
+                          maxLabelWidth: avatarColumnWidth,
+                        ),
+                      ),
+                      SizedBox(width: gap),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Container(
-                              width: 80,
-                              height: 80,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFF00FF88).withOpacity(0.7),
-                                    blurRadius: 25,
-                                    spreadRadius: 8,
-                                  ),
-                                ],
-                              ),
+                            _buildResponsiveInfoGrid(
+                              items: metricItems,
+                              columns: gridColumns,
                             ),
-                            Icon(Icons.workspace_premium, color: Colors.yellowAccent.withOpacity(0.7), size: 55),
-                            const Positioned(
-                              top: 10,
-                              child: Text(
-                                "HEALTH SCORE",
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: Colors.cyanAccent,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1,
-                                  height: 1.1,
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              bottom: 5,
-                              child: Text(
-                                ref.watch(finalScoreProvider).maybeWhen(
-                                      data: (s) => s?.round().toString() ?? '--',
-                                      orElse: () => healthScore == '0' ? '--' : healthScore,
-                                    ),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1,
-                                  shadows: [
-                                    Shadow(color: Color(0xFF00FF88), blurRadius: 15),
-                                  ],
-                                ),
-                              ),
+                            const SizedBox(height: 16),
+                            _buildSummaryMetricsSection(
+                              bmi: userBMI.toStringAsFixed(1),
+                              goal: userGoal,
+                              healthScore: healthScore,
+                              effectiveWidth: rightEffectiveWidth,
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                    ],
+                  );
+                },
               ),
-            ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAgentAvatar(
+    String fullName, {
+    required double avatarSize,
+    required double maxLabelWidth,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: avatarSize, maxHeight: avatarSize),
+          child: AspectRatio(
+            aspectRatio: 1,
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: _cardAvatar != null ? (_cardAvatar!['color'] as Color).withOpacity(0.22) : Colors.white10,
+                border: Border.all(
+                  color: _cardAvatar != null ? _cardAvatar!['color'] as Color : Colors.white30,
+                  width: 3,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: (_cardAvatar?['color'] as Color? ?? Colors.cyanAccent).withOpacity(0.3),
+                    blurRadius: 12,
+                  )
+                ],
+              ),
+              child: _cardAvatar != null
+                  ? Center(
+                      child: Text(
+                        _cardAvatar!['emoji'],
+                        style: TextStyle(fontSize: avatarSize * 0.58),
+                      ),
+                    )
+                  : Icon(Icons.person, color: Colors.white38, size: avatarSize * 0.54),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxLabelWidth),
+          child: Text(
+            fullName,
+            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 2),
+            textAlign: TextAlign.center,
+            softWrap: true,
           ),
         ),
       ],
     );
   }
 
+  Widget _buildResponsiveInfoGrid({
+    required List<Widget> items,
+    required int columns,
+    double horizontalSpacing = 12,
+    double verticalSpacing = 14,
+  }) {
+    final rows = <Widget>[];
+    for (int i = 0; i < items.length; i += columns) {
+      final rowChildren = <Widget>[];
+      for (int c = 0; c < columns; c++) {
+        if (c > 0) rowChildren.add(SizedBox(width: horizontalSpacing));
+        final itemIndex = i + c;
+        rowChildren.add(
+          Expanded(
+            child: itemIndex < items.length ? items[itemIndex] : const SizedBox.shrink(),
+          ),
+        );
+      }
+      if (rows.isNotEmpty) rows.add(SizedBox(height: verticalSpacing));
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: rowChildren,
+        ),
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rows,
+    );
+  }
+
+  Widget _buildSummaryMetricsSection({
+    required String bmi,
+    required String goal,
+    required String healthScore,
+    required double effectiveWidth,
+  }) {
+    if (effectiveWidth >= 255) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Flexible(
+                  flex: 2,
+                  fit: FlexFit.loose,
+                  child: _buildInfoField("BMI", bmi),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  flex: 5,
+                  child: _buildInfoField("Goal", goal, isHighlighted: true),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          _buildHealthScoreBadge(healthScore),
+        ],
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 1, child: _buildInfoField("BMI", bmi)),
+            const SizedBox(width: 12),
+            Expanded(flex: 2, child: _buildInfoField("Goal", goal, isHighlighted: true)),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _buildHealthScoreBadge(healthScore),
+      ],
+    );
+  }
+
+  Widget _buildHealthScoreBadge(String healthScore) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 88),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const Text(
+            "HEALTH SCORE",
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.cyanAccent,
+              fontSize: 9,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1,
+              height: 1.1,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF00FF88).withOpacity(0.65),
+                      blurRadius: 22,
+                      spreadRadius: 6,
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.workspace_premium, color: Colors.yellowAccent.withOpacity(0.7), size: 54),
+              Text(
+                healthScore,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1,
+                  shadows: [
+                    Shadow(color: Color(0xFF00FF88), blurRadius: 15),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildInfoField(String label, String value, {bool isHighlighted = false}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: const TextStyle(color: Colors.cyanAccent, fontSize: 9.5, letterSpacing: 2)),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          softWrap: true,
+          style: const TextStyle(color: Colors.cyanAccent, fontSize: 9.5, letterSpacing: 2),
+        ),
         const SizedBox(height: 5),
         Text(
           value,
+          textAlign: TextAlign.center,
+          softWrap: true,
           style: TextStyle(
             color: Colors.white,
-            fontSize: isHighlighted ? 18 : 14,
+            fontSize: isHighlighted ? 15 : 14,
             fontWeight: FontWeight.w600,
             shadows: isHighlighted ? [Shadow(color: Colors.yellowAccent, blurRadius: 5)] : null,
           ),
@@ -1016,7 +1200,7 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
     );
   }
 
-  Widget _buildGridFeed() {
+  Widget _buildGridFeed(String displayNickname) {
     if (_cyberPosts.isEmpty) {
       return const Center(
         child: Text("NO_DATA_STREAM", style: TextStyle(color: Colors.white24, fontSize: 12, letterSpacing: 3)),
@@ -1048,7 +1232,7 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
                   posts: _cyberPosts,
                   initialIndex: index,
                   profileBytes: _profileBytes,
-                  userName: userName,
+                  userName: displayNickname,
                   onPostChanged: () => setState(() {}),
                 ),
                 transitionsBuilder: (context, animation, secondaryAnimation, child) {
@@ -1071,7 +1255,7 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
 
   Widget _buildAchievementRow() {
     return SizedBox(
-      height: 130,
+      height: 140,
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         itemCount: userAchievements.length,
@@ -1126,7 +1310,62 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
     );
   }
 
-  Widget _buildSliverHeader() {
+  Future<void> _editNicknameDialog(String currentNickname) async {
+    final user = Supabase.instance.client.auth.currentUser;
+    _editController.text = currentNickname;
+    _showNeonDialog(
+      title: "UPDATE_NICKNAME",
+      content: TextField(
+        controller: _editController,
+        style: const TextStyle(color: Colors.white, fontSize: 13),
+        decoration: const InputDecoration(filled: true, fillColor: Colors.white10),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text("ABORT")),
+        ElevatedButton(
+          onPressed: () async {
+            final updatedNick = _editController.text.trim();
+            if (updatedNick.isEmpty) return;
+
+            if (user != null) {
+              try {
+                await Supabase.instance.client
+                    .schema('setmefit')
+                    .from('profiles')
+                    .update({'nickname': updatedNick})
+                    .eq('id', user.id);
+              } catch (error) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text("UPDATE FAILED: ${error.toString().toUpperCase()}"),
+                      backgroundColor: Colors.redAccent,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+                return;
+              }
+            }
+
+            ref.read(userProfileProvider.notifier).updateNicknameLocally(updatedNick);
+            if (user != null) {
+              await ref.read(userProfileProvider.notifier).refresh();
+            }
+            if (mounted) Navigator.pop(context);
+          },
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.cyanAccent),
+          child: const Text("SYNC", style: TextStyle(color: Colors.black)),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSliverHeader(
+    AsyncValue<Map<String, dynamic>?> profileAsync,
+    String displayNickname,
+  ) {
+    final rawNick = profileAsync.valueOrNull?['nickname']?.toString().trim() ?? '';
     return SliverAppBar(
       expandedHeight: 320,
       pinned: true,
@@ -1156,8 +1395,25 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
                   ),
                   const SizedBox(height: 15),
                   GestureDetector(
-                    onTap: () => _editInfo("ID", userName, (v) => userName = v),
-                    child: Text(userName, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 5)),
+                    onTap: () => _editNicknameDialog(rawNick),
+                    child: profileAsync.when(
+                      loading: () => const SizedBox(
+                        height: 24,
+                        width: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.cyanAccent,
+                        ),
+                      ),
+                      error: (_, __) => Text(
+                        displayNickname,
+                        style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 5),
+                      ),
+                      data: (_) => Text(
+                        displayNickname,
+                        style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 5),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -1173,8 +1429,12 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
     return Row(children: [
       Icon(icon, color: Colors.cyanAccent, size: 14),
       const SizedBox(width: 8),
-      Text(title, style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, letterSpacing: 3, fontSize: 10)),
-      const Spacer(),
+      Expanded(
+        child: Text(
+          title,
+          style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, letterSpacing: 3, fontSize: 10),
+        ),
+      ),
       if (action != null) IconButton(onPressed: action, icon: const Icon(Icons.settings_input_component, color: Colors.cyanAccent, size: 16))
     ]);
   }
@@ -1201,6 +1461,10 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
 
   @override
   Widget build(BuildContext context) {
+    final profileAsync = ref.watch(userProfileProvider);
+    final profile = profileAsync.valueOrNull;
+    final displayNickname = _resolveDisplayNickname(profile);
+
     return SafeArea(
       child: Container(
         color: const Color(0xFF010101), // Background color moved here
@@ -1208,7 +1472,7 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
           children: [
             CustomScrollView(
               slivers: [
-                _buildSliverHeader(),
+                _buildSliverHeader(profileAsync, displayNickname),
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
@@ -1218,13 +1482,13 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
                         _buildHeaderRow("STATUS_LOG", Icons.analytics, () => _editInfo("BIO", userBio, (v) => userBio = v)),
                         _buildGlassPanel(userBio),
                         const SizedBox(height: 35),
-                        _buildAgentIdSection(),
+                        _buildAgentIdSection(profile),
                         const SizedBox(height: 35),
                         _buildHeaderRow("ACTIVE_PROTOCOLS", Icons.hub, _manageAchievements),
                         _buildAchievementRow(),
                         const SizedBox(height: 35),
                         _buildHeaderRow("DATA_FEED", Icons.sensors, () => _handleImagePick(ImageSource.gallery, 'gallery')),
-                        _buildGridFeed(),
+                        _buildGridFeed(displayNickname),
                         const SizedBox(height: 120), // Extra bottom space to clear BottomNavigationBar
                       ],
                     ),

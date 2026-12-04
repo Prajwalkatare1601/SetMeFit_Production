@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:math' as math;
 import 'wheel.dart';
-import 'dart:ui';
-import 'package:intl/intl.dart';
 import 'health_activity_page.dart';
 import 'diet_page.dart';
 import 'medical_vitals_page.dart';
@@ -14,6 +11,7 @@ import 'chat_page.dart';
 import 'healthscore_report.dart';
 import '/models/health_score_models.dart';
 import '/providers/health_score_engine.dart';
+import '/providers/profile_provider.dart';
 import '/features/workout/presentation/workout_screen.dart';
 
 class HomePage extends ConsumerStatefulWidget {
@@ -26,7 +24,6 @@ class HomePage extends ConsumerStatefulWidget {
 
 class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderStateMixin {
   int selectedIndex = 2;
-  String firstName = "AGENT";
   late AnimationController _controller;
 
   final labels = ['Activities', 'Well-Being', 'Diet', 'Medical', 'Tongue'];
@@ -41,7 +38,6 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
-    _getFirstName();
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 15), // Slower for premium feel
@@ -54,31 +50,10 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
     super.dispose();
   }
 
-  Future<void> _getFirstName() async {
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) return;
-
-    try {
-      final data = await Supabase.instance.client
-          .schema('setmefit')
-          .from('profiles')
-          .select('first_name')
-          .eq('id', user.id)
-          .maybeSingle();
-
-      if (mounted) {
-        setState(() {
-          firstName = data?['first_name'] ?? "USER";
-        });
-      }
-    } catch (e) {
-      debugPrint("Error fetching name: $e");
-    }
-  }
-
   void _refreshHealthScoreData() {
     ref.invalidate(normalizedHealthDataProvider);
     ref.invalidate(initialHealthScoreProvider);
+    ref.read(userProfileProvider.notifier).refresh();
   }
 
   void _onSliceTap(int idx) {
@@ -97,16 +72,7 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<AsyncValue<String?>>(authUserIdProvider, (prev, next) {
-      if (prev?.valueOrNull != next.valueOrNull) {
-        if (next.valueOrNull == null) {
-          if (mounted) setState(() => firstName = "USER");
-        } else {
-          _getFirstName();
-        }
-      }
-    });
-
+    final profileAsync = ref.watch(userProfileProvider);
     final breakdownAsync = ref.watch(healthScoreBreakdownProvider);
     final dataAsync = ref.watch(normalizedHealthDataProvider);
     final breakdown = breakdownAsync.valueOrNull;
@@ -125,6 +91,8 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
         elevation: 0,
         centerTitle: false, // Ensures text stays on the left
         title: RichText(
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           text: TextSpan(
             style: const TextStyle(
               fontWeight: FontWeight.w700,
@@ -134,11 +102,33 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
             ),
             children: [
               const TextSpan(text: 'Hello, '),
-              TextSpan(
-                text: firstName.isNotEmpty ? firstName : "AGENT",
-                style: const TextStyle(color: Colors.cyanAccent),
+              profileAsync.when(
+                loading: () => const WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.cyanAccent,
+                    ),
+                  ),
+                ),
+                error: (_, __) => const TextSpan(
+                  text: 'there',
+                  style: TextStyle(color: Colors.cyanAccent),
+                ),
+                data: (profile) {
+                  final rawNick = profile?['nickname']?.toString().trim();
+                  final display =
+                      (rawNick != null && rawNick.isNotEmpty) ? rawNick : 'there';
+                  return TextSpan(
+                    text: display,
+                    style: const TextStyle(color: Colors.cyanAccent),
+                  );
+                },
               ),
-              const TextSpan(text: ' ! 😊👋'),
+              const TextSpan(text: '! 😊👋'),
             ],
           ),
         ),
@@ -186,8 +176,11 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
           SafeArea(
             child: RefreshIndicator(
               onRefresh: () async {
-                _refreshHealthScoreData();
-                await ref.read(normalizedHealthDataProvider.future);
+                ref.invalidate(initialHealthScoreProvider);
+                await Future.wait([
+                  ref.read(userProfileProvider.notifier).refresh(),
+                  ref.refresh(normalizedHealthDataProvider.future),
+                ]);
               },
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
