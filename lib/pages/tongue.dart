@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:setmefit/services/health_scoring_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:math';
 import 'dart:ui';
@@ -194,54 +195,7 @@ class _TongueDashboardPageState extends State<TongueDashboardPage> {
   }
 
   int _calculateScore(Map<String, String> data) {
-    final colorScores = {
-      'Normal Pink': 20,
-      'Pale': 10,
-      'Red': 15,
-      'Deep Red': 10,
-      'Purple': 5,
-      'Blue': 5,
-    };
-    final coatingScores = {
-      'None': 10,
-      'Thin White': 20,
-      'Thick White': 15,
-      'Yellow': 10,
-      'Greasy': 10,
-      'Peeled': 10,
-    };
-    final cracksScores = {
-      'None': 20,
-      'Mild': 15,
-      'Moderate': 10,
-      'Deep': 5,
-      'Horizontal': 10,
-      'Vertical': 10,
-    };
-    final moistureScores = {
-      'Dry': 10,
-      'Slightly Dry': 15,
-      'Normal': 20,
-      'Moist': 15,
-      'Excessively Wet': 10,
-    };
-    final shapeScores = {
-      'Normal': 20,
-      'Swollen': 10,
-      'Thin': 10,
-      'Scalloped (Teeth Marks)': 10,
-      'Stiff': 10,
-      'Flabby': 10,
-    };
-
-    int score = 0;
-    score += colorScores[data['color']] ?? 0;
-    score += coatingScores[data['coating']] ?? 0;
-    score += cracksScores[data['cracks']] ?? 0;
-    score += moistureScores[data['moisture']] ?? 0;
-    score += shapeScores[data['shape']] ?? 0;
-
-    return score.clamp(0, 100);
+    return HealthScoringService.scoreTongueMapOutOf100(data);
   }
 
   List<String> _getObservations(Map<String, String> data) {
@@ -1192,22 +1146,32 @@ class _HealthIntelligenceCard extends StatefulWidget {
 class _HealthIntelligenceCardState extends State<_HealthIntelligenceCard> with SingleTickerProviderStateMixin {
   late AnimationController _scoreController;
   late Animation<double> _scoreAnim;
-  int _displayScore = 78;
+  int _displayScore = 0;
 
   @override
   void initState() {
     super.initState();
+    _displayScore = widget.metrics != null
+        ? HealthScoringService.scoreTongueMapOutOf100(widget.metrics!)
+        : 0;
     _scoreController = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
     _scoreAnim = Tween<double>(begin: 0, end: 1).animate(CurvedAnimation(parent: _scoreController, curve: Curves.easeOutCubic));
+    if (widget.metrics != null) {
+      _scoreController.forward();
+    }
   }
 
   @override
   void didUpdateWidget(covariant _HealthIntelligenceCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.metrics != oldWidget.metrics && widget.metrics != null) {
-      final score = _calculateScore(widget.metrics!);
+    if (widget.metrics != oldWidget.metrics) {
+      final score = widget.metrics != null
+          ? HealthScoringService.scoreTongueMapOutOf100(widget.metrics!)
+          : 0;
       _displayScore = score;
-      _scoreController.forward(from: 0);
+      if (widget.metrics != null) {
+        _scoreController.forward(from: 0);
+      }
     }
   }
 
@@ -1217,23 +1181,8 @@ class _HealthIntelligenceCardState extends State<_HealthIntelligenceCard> with S
     super.dispose();
   }
 
-  int _calculateScore(Map<String, String> data) {
-    final colorScores = {'Normal Pink': 20, 'Pale': 10, 'Red': 15, 'Deep Red': 10, 'Purple': 5, 'Blue': 5};
-    final coatingScores = {'None': 10, 'Thin White': 20, 'Thick White': 15, 'Yellow': 10, 'Greasy': 10, 'Peeled': 10};
-    final cracksScores = {'None': 20, 'Mild': 15, 'Moderate': 10, 'Deep': 5, 'Horizontal': 10, 'Vertical': 10};
-    final moistureScores = {'Dry': 10, 'Slightly Dry': 15, 'Normal': 20, 'Moist': 15, 'Excessively Wet': 10};
-    final shapeScores = {'Normal': 20, 'Swollen': 10, 'Thin': 10, 'Scalloped (Teeth Marks)': 10, 'Stiff': 10, 'Flabby': 10};
-
-    int score = 0;
-    score += colorScores[data['color']] ?? 0;
-    score += coatingScores[data['coating']] ?? 0;
-    score += cracksScores[data['cracks']] ?? 0;
-    score += moistureScores[data['moisture']] ?? 0;
-    score += shapeScores[data['shape']] ?? 0;
-    return score.clamp(0, 100);
-  }
-
-  String _getHealthLevel(int score) {
+  String _getHealthLevel(int score, {bool hasMetrics = true}) {
+    if (!hasMetrics) return 'NO SCAN YET';
     if (score >= 80) return 'OPTIMAL';
     if (score >= 60) return 'BALANCED';
     if (score >= 40) return 'CAUTION';
@@ -1243,10 +1192,11 @@ class _HealthIntelligenceCardState extends State<_HealthIntelligenceCard> with S
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
-    final int score = widget.metrics != null ? _calculateScore(widget.metrics!) : 78;
-    final String level = _getHealthLevel(score);
-    final List<String> obs = widget.observations ?? ['Mild dryness detected.', 'Slight white coating at the center region.', 'No major cracks or lesions observed.'];
-    final List<String> sug = widget.suggestions ?? ['Drink 6–8 glasses of water.', 'Limit very spicy and oily foods.', 'Brush tongue gently during oral hygiene routine.'];
+    final bool hasMetrics = widget.metrics != null;
+    final int score = hasMetrics ? HealthScoringService.scoreTongueMapOutOf100(widget.metrics!) : 0;
+    final String level = _getHealthLevel(score, hasMetrics: hasMetrics);
+    final List<String> obs = widget.observations ?? const ['No tongue assessment recorded yet.'];
+    final List<String> sug = widget.suggestions ?? const ['Submit an assessment above to view personalized guidance.'];
 
     return Card(
       color: const Color(0xFF111111),
@@ -1298,7 +1248,7 @@ class _HealthIntelligenceCardState extends State<_HealthIntelligenceCard> with S
                       builder: (_, __) => Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('${(_displayScore * _scoreAnim.value).toInt()}', style: const TextStyle(fontSize: 48, fontWeight: FontWeight.w800, color: Colors.white)),
+                          Text(hasMetrics ? '${(_displayScore * _scoreAnim.value).toInt()}' : '--', style: const TextStyle(fontSize: 48, fontWeight: FontWeight.w800, color: Colors.white)),
                           Text('/100', style: TextStyle(fontSize: 18, color: Colors.white70)),
                           Text(level, style: TextStyle(fontSize: 12, color: accent, fontWeight: FontWeight.w600)),
                         ],

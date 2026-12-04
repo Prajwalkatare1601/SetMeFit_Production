@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:math' as math;
 import 'wheel.dart';
-import 'dart:ui';
-import 'package:intl/intl.dart';
 import 'health_activity_page.dart';
 import 'diet_page.dart';
 import 'medical_vitals_page.dart';
@@ -12,6 +9,7 @@ import 'wellbeing_ui.dart';
 import 'tongue.dart';
 import 'chat_page.dart';
 import 'healthscore_report.dart';
+import '/models/health_score_models.dart';
 import '/providers/health_score_engine.dart';
 import '/providers/profile_provider.dart';
 import '/features/workout/presentation/workout_screen.dart';
@@ -26,7 +24,6 @@ class HomePage extends ConsumerStatefulWidget {
 
 class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderStateMixin {
   int selectedIndex = 2;
-  final double delta = 5;
   late AnimationController _controller;
 
   final labels = ['Activities', 'Well-Being', 'Diet', 'Medical', 'Tongue'];
@@ -53,6 +50,12 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
     super.dispose();
   }
 
+  void _refreshHealthScoreData() {
+    ref.invalidate(normalizedHealthDataProvider);
+    ref.invalidate(initialHealthScoreProvider);
+    ref.read(userProfileProvider.notifier).refresh();
+  }
+
   void _onSliceTap(int idx) {
     setState(() => selectedIndex = idx);
     final List<Widget> pages = [
@@ -64,92 +67,18 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
     ];
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => pages[idx]),
-    ).then((_) => ref.invalidate(healthDataStreamProvider));
-  }
-
-  final healthScoreProvider = FutureProvider<double>((ref) async {
-    final supabase = Supabase.instance.client;
-    final user = supabase.auth.currentUser;
-
-    if (user == null) return 0.0;
-
-    try {
-      // We use maybeSingle() to avoid exceptions if the row is still being written
-      final data = await supabase
-          .schema('setmefit')
-          .from('user_health_profiles')
-          .select('health_score')
-          .eq('id', user.id)
-          .maybeSingle();
-
-      if (data == null || data['health_score'] == null) {
-        return 0.0;
-      }
-
-      // Cast precisely: Convert int from DB to double for Flutter
-      return (data['health_score'] as int).toDouble();
-    } catch (e) {
-      debugPrint('Error reading health_score: $e');
-      return 0.0;
-    }
-  });
-
-  Future<void> _updateHealthScore(double score) async {
-    try {
-      final supabase = Supabase.instance.client;
-      final userId = supabase.auth.currentUser?.id;
-
-      if (userId != null) {
-        await supabase
-            .schema('setmefit')
-            .from('profiles')
-            .update({
-          // Ensure it is stored as a rounded 3-digit integer
-          'health_score': score.round().clamp(0, 999),
-        })
-            .eq('id', userId);
-      }
-    } catch (e) {
-      debugPrint("Failed to update health score: $e");
-    }
+    ).then((_) => _refreshHealthScoreData());
   }
 
   @override
   Widget build(BuildContext context) {
-    // 1. Watch the master score (handles fallback logic)
-    final scoreAsync = ref.watch(finalScoreProvider);
-    // 2. Watch raw data for roadmap cards
-    final dataAsync = ref.watch(healthDataStreamProvider);
-    // 3. Watch authenticated user's profile (nickname)
     final profileAsync = ref.watch(userProfileProvider);
-
-    // Extract values safely
-    final double result = scoreAsync.maybeWhen(
-      data: (score) {
-        final finalScore = score ?? 0.0;
-
-        // Trigger the Supabase update asynchronously
-        // We use Future.microtask or simply call it without await if we
-        // don't want to block the UI rendering.
-        if (finalScore > 0) {
-          _updateHealthScore(finalScore);
-        }
-
-        return finalScore;
-      },
-      orElse: () => 0.0,
-    );
-
-
-
-    final healthData = dataAsync.value ?? {};
-    final String stepCount = (healthData['activity']?['steps'] ?? 0).toString();
-    final String sleepHours = (healthData['wellbeing']?['sleep_hours'] ?? 0.0).toStringAsFixed(1);
-    final String calConsumed = (healthData['diet']?['calories'] ?? 0).toString();
-    final String bpValue = healthData['vitals']?['systolic'] != null
-        ? "${healthData['vitals']?['systolic']}/${healthData['vitals']?['diastolic']}"
-        : "--/--";
-    final String tongueColor = (healthData['tongue']?['color'] ?? "Not Checked").toString();
+    final breakdownAsync = ref.watch(healthScoreBreakdownProvider);
+    final dataAsync = ref.watch(normalizedHealthDataProvider);
+    final breakdown = breakdownAsync.valueOrNull;
+    final normalized = dataAsync.valueOrNull ?? const NormalizedHealthData();
+    final double? finalScore = breakdown?.finalScore;
+    final double result = finalScore ?? 0.0;
 
     final width = MediaQuery.of(context).size.width;
     final wheelSize = (width * 0.72).clamp(250.0, 300.0);
@@ -209,7 +138,7 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
             child: GestureDetector(
               onTap: () {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const ScoreCalculator()))
-                    .then((_) => ref.invalidate(healthDataStreamProvider));
+                    .then((_) => _refreshHealthScoreData());
               },
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -220,7 +149,7 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('${result.toInt()} Score',
+                    Text(finalScore != null ? '${finalScore.round()} Score' : '-- Score',
                         style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                     const SizedBox(width: 4),
                     const Icon(Icons.arrow_forward_ios, size: 10, color: Colors.black54),
@@ -247,9 +176,10 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
           SafeArea(
             child: RefreshIndicator(
               onRefresh: () async {
+                ref.invalidate(initialHealthScoreProvider);
                 await Future.wait([
                   ref.read(userProfileProvider.notifier).refresh(),
-                  ref.refresh(healthDataStreamProvider.future),
+                  ref.refresh(normalizedHealthDataProvider.future),
                 ]);
               },
               child: SingleChildScrollView(
@@ -266,7 +196,7 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
                           labels: labels,
                           icons: icons,
                           visibleScore: result,
-                          delta: delta,
+                          delta: 0,
                           minScore: 250,
                           maxScore: 1000,
                           selectedIndex: selectedIndex,
@@ -275,7 +205,7 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
                       ),
                     ),
                     const SizedBox(height: 20),
-                    _healthStatsGraph(stepCount, sleepHours, calConsumed, bpValue, tongueColor, width),
+                    _healthStatsGraph(normalized, breakdown, width),
                     const SizedBox(height: 20),
                   ],
                 ),
@@ -294,29 +224,12 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
       ),
     );
   }
-  final galacticHealthProvider = FutureProvider<Map<String, dynamic>>((ref) async {
-    final supabase = Supabase.instance.client;
-    final user = supabase.auth.currentUser;
-    if (user == null) return {};
-
-    final results = await Future.wait([
-      supabase.schema('setmefit').from('activity_logs').select().eq('user_id', user.id).order('date', ascending: false).limit(1).maybeSingle(),
-      supabase.schema('setmefit').from('wellbeing_logs').select().eq('user_id', user.id).order('log_date', ascending: false).limit(1).maybeSingle(),
-      supabase.schema('setmefit').from('medical_vitals').select().eq('user_id', user.id).maybeSingle(),
-      supabase.schema('setmefit').from('tongue_records').select().eq('user_id', user.id).order('timestamp', ascending: false).limit(1).maybeSingle(),
-    ]);
-
-    return {
-      'activity': results[0] ?? {},
-      'wellbeing': results[1] ?? {},
-      'vitals': results[2] ?? {},
-      'tongue': results[3] ?? {},
-    };
-  });
-
-  Widget _healthStatsGraph(String steps, String sleep, String kcal, String bp, String tongue, double screenWidth) {
-    final String today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+  Widget _healthStatsGraph(NormalizedHealthData normalized, HealthScoreBreakdown? breakdown, double screenWidth) {
     final ValueNotifier<int> activeIndex = ValueNotifier<int>(0);
+    final targets = normalized.targetsRaw;
+    final double tCal = (targets['target_calories'] ?? 2000).toDouble();
+    final double tSleep = (targets['target_sleep'] ?? 8).toDouble();
+    final double tSteps = (targets['target_steps'] ?? 10000).toDouble();
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
@@ -348,7 +261,7 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('PERFORMANCE TRACKER', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1)),
-                    Text('Current Report Card • Live Updates', style: TextStyle(fontSize: 12, color: Colors.white60, fontWeight: FontWeight.w600)),
+                    Text('Current Report Card • Synchronized Engine', style: TextStyle(fontSize: 12, color: Colors.white60, fontWeight: FontWeight.w600)),
                   ],
                 ),
               ),
@@ -397,43 +310,16 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
           ),
           const SizedBox(height: 22),
 
-          // SHARED REALTIME DATA VIA RIVERPOD (avoids duplicate subscriptions on rebuild)
-          Builder(
-            builder: (context) {
-              final targetData = ref.watch(userTargetsStreamProvider).valueOrNull ?? {};
-              final double tCal = (targetData['target_calories'] ?? 2000).toDouble();
-              final double tSleep = (targetData['target_sleep'] ?? 8).toDouble();
-              final double tSteps = (targetData['target_steps'] ?? 10000).toDouble();
-
-              final streamData = ref.watch(healthDataStreamProvider).valueOrNull ?? {};
-              final activityData = Map<String, dynamic>.from(streamData['activity'] ?? {});
-              final wellbeingData = Map<String, dynamic>.from(streamData['wellbeing'] ?? {});
-              final vitalsData = Map<String, dynamic>.from(streamData['vitals'] ?? {});
-              final tongueData = Map<String, dynamic>.from(streamData['tongue'] ?? {});
-              final dietRaw = Map<String, dynamic>.from(streamData['diet'] ?? {});
-              // Validate it's for today
-              final dietData = (dietRaw['log_date'] == today) ? dietRaw : <String, dynamic>{};
-
-              final combinedData = {
-                'activity': activityData,
-                'wellbeing': wellbeingData,
-                'vitals': vitalsData,
-                'tongue': tongueData,
-                'diet': dietData,
-              };
-
-              return ValueListenableBuilder<int>(
-                valueListenable: activeIndex,
-                builder: (context, selectedIdx, _) {
-                  return _buildPitstopRoadmapJourney(
-                    dbData: combinedData,
-                    targetCal: tCal,
-                    targetSleep: tSleep,
-                    targetSteps: tSteps,
-                    kcalFallback: kcal,
-                    selectedIndex: selectedIdx,
-                  );
-                },
+          ValueListenableBuilder<int>(
+            valueListenable: activeIndex,
+            builder: (context, selectedIdx, _) {
+              return _buildPitstopRoadmapJourney(
+                normalized: normalized,
+                breakdown: breakdown,
+                targetCal: tCal,
+                targetSleep: tSleep,
+                targetSteps: tSteps,
+                selectedIndex: selectedIdx,
               );
             },
           ),
@@ -442,9 +328,9 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
     );
   }
   Widget _buildPitstopRoadmapJourney({
-    required Map<String, dynamic> dbData,
+    required NormalizedHealthData normalized,
+    required HealthScoreBreakdown? breakdown,
     required double targetCal, required double targetSleep, required double targetSteps,
-    required String kcalFallback,
     required int selectedIndex,
   }) {
     final categories = ['Activity', 'Wellbeing', 'Diet', 'Vitals', 'Tongue'];
@@ -472,11 +358,11 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
             icons: icons,
             pages: pages,
             pitstopColors: pitstopColors,
-            dbData: dbData,
+            normalized: normalized,
+            breakdown: breakdown,
             targetSteps: targetSteps,
             targetSleep: targetSleep,
             targetCal: targetCal,
-            kcalFallback: kcalFallback,
           ),
         ),
       ],
@@ -490,60 +376,76 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
     required List<IconData> icons,
     required List<Widget> pages,
     required List<Color> pitstopColors,
-    required Map<String, dynamic> dbData,
+    required NormalizedHealthData normalized,
+    required HealthScoreBreakdown? breakdown,
     required double targetSteps, required double targetSleep, required double targetCal,
-    required String kcalFallback,
   }) {
-    String actual = ""; String target = ""; double percent = 0.0;
+    final CategoryScoreBreakdown? cat = breakdown?.categories[index];
+    final act = normalized.activity;
+    final wb = normalized.wellbeing;
+    final dt = normalized.diet;
+    final vt = normalized.vitals;
+    final tg = normalized.tongue;
+
+    String actual = ""; String target = "";
     Map<String, String> dataStrip = {};
 
     if (index == 0) {
-      final steps = dbData['activity']?['steps'] ?? 0;
-      actual = "$steps Steps"; target = "${targetSteps.toInt()}";
-      percent = steps / (targetSteps > 0 ? targetSteps : 1);
+      actual = act.steps.isValid ? "${act.steps.value!.round()} Steps" : "No Data";
+      target = "${targetSteps.toInt()}";
       dataStrip = {
-        "Gym": "${dbData['activity']?['gym_min'] ?? 0}m",
-        "Yoga": "${dbData['activity']?['yoga_min'] ?? 0}m",
-        "Running": "${dbData['activity']?['run_data']?['time'] ?? '0'}m",
-        "Sports": "${dbData['activity']?['sports_min'] ?? 0}m"
+        "Gym": act.gymMinutes.isValid ? "${act.gymMinutes.value!.round()}m" : "--",
+        "Yoga": act.yogaMinutes.isValid ? "${act.yogaMinutes.value!.round()}m" : "--",
+        "Running": act.runMinutes.isValid ? "${act.runMinutes.value!.round()}m" : "--",
+        "Sports": act.sportsMinutes.isValid ? "${act.sportsMinutes.value!.round()}m" : "--",
       };
     } else if (index == 1) {
-      final hrs = (dbData['wellbeing']?['sleep_hours'] ?? 0.0).toDouble();
-      actual = "$hrs H"; target = "${targetSleep.toInt()} H";
-      percent = hrs / (targetSleep > 0 ? targetSleep : 1);
-      dataStrip = {"Meditation": "${dbData['wellbeing']?['meditation_min'] ?? 0}m", "Mood": "${dbData['wellbeing']?['happiness_mood'] ?? 'N/A'}", "Music": "${dbData['wellbeing']?['music_min'] ?? 0}m", "Hobby": "${dbData['wellbeing']?['hobby_level'] ?? 'N/A'}"};
-    } else if (index == 2) {
-      // --- LOGIC FOR DIET PILLAR ---
-      final cal = (dbData['diet']?['total_calories'] ?? 0).toInt();
-      actual = "$cal Kcal";
-      target = "${targetCal.toInt()}";
-      percent = cal / (targetCal > 0 ? targetCal : 1);
+      actual = wb.sleepHours.isValid ? "${wb.sleepHours.value!.toStringAsFixed(1)} H" : "No Data";
+      target = "${targetSleep.toInt()} H";
       dataStrip = {
-        "Protein Consumed": "${dbData['diet']?['total_protein'] ?? 0}g",
-        "Carbs Taken": "${dbData['diet']?['total_carbs'] ?? 0}g",
-        "Fats Added": "${dbData['diet']?['total_fat'] ?? 0}g",
+        "Meditation": wb.meditationMinutes.isValid ? "${wb.meditationMinutes.value!.round()}m" : "--",
+        "Mood": wb.happinessMood.isValid ? wb.happinessMood.value! : "Missing",
+        "Music": wb.musicMinutes.isValid ? "${wb.musicMinutes.value!.round()}m" : "--",
+        "Hobby": wb.hobbyLevel.isValid ? wb.hobbyLevel.value! : "Missing",
+      };
+    } else if (index == 2) {
+      actual = dt.calories.isValid ? "${dt.calories.value!.round()} Kcal" : "No Data";
+      target = "${targetCal.toInt()}";
+      dataStrip = {
+        "Protein": dt.protein.isValid ? "${dt.protein.value!.round()}g" : "--",
+        "Carbs": dt.carbs.isValid ? "${dt.carbs.value!.round()}g" : "--",
+        "Fat": dt.fat.isValid ? "${dt.fat.value!.round()}g" : "--",
       };
     } else if (index == 3) {
-      final sys = dbData['vitals']?['systolic'] ?? 0;
-      final dia = dbData['vitals']?['diastolic'] ?? 0;
-      actual = sys > 0 ? "$sys/$dia" : "Pending"; target = "120/80";
-      percent = (sys <= 0 || dia <= 0) ? 0.0 : (sys < 120 && dia < 80) ? 1.0 : (sys >= 120 && sys < 130 && dia <= 80) ? 0.85 : ((sys >= 130 && sys < 140) || (dia >= 80 && dia < 90)) ? 0.65 : ((sys >= 140 && sys < 180) || (dia >= 90 && dia < 120)) ? 0.40 : 0.20;
-      dataStrip = {"Sugar": "${dbData['vitals']?['sugar'] ?? '0'} mg", "Pulse": "${dbData['vitals']?['pulse'] ?? '0'} bpm", "HB": "${dbData['vitals']?['hb'] ?? '0'} g/dL", "Gastric": "${dbData['vitals']?['gastric_severity'] ?? 'None'}"};
+      actual = (vt.systolic.isValid && vt.diastolic.isValid)
+          ? "${vt.systolic.value!.round()}/${vt.diastolic.value!.round()}"
+          : "Pending";
+      target = "120/80";
+      dataStrip = {
+        "Sugar": vt.sugar.isValid ? "${vt.sugar.value!.round()} mg" : "--",
+        "Pulse": vt.pulse.isValid ? "${vt.pulse.value!.round()} bpm" : "--",
+        "HB": vt.hb.isValid ? "${vt.hb.value!.toStringAsFixed(1)} g/dL" : "--",
+        "Gastric": vt.gastricSeverity.isValid ? vt.gastricSeverity.value! : "Missing",
+      };
     } else {
-      final score = dbData['tongue']?['score'] ?? 0;
-      final tongueColor = (dbData['tongue']?['color'] ?? 'N/A').toString();
-      actual = tongueColor; target = "Normal Pink";
-      String colorLower = tongueColor.toLowerCase();
-      if (colorLower.contains("pink")) {percent = 1.0;} else if (colorLower.contains("white") || colorLower.contains("pale")) {percent = 0.75;} else if (colorLower.contains("yellow") || colorLower.contains("red") || colorLower.contains("purple")) {percent = 0.40;} else {percent = 0.50;}
-      dataStrip = {"Tongue Score": "$score/100", "Coating": "${dbData['tongue']?['coating'] ?? 'N/A'}", "Cracks": "${dbData['tongue']?['cracks'] ?? 'None'}", "Moisture": "${dbData['tongue']?['moisture'] ?? 'N/A'}"};
+      final tScore = breakdown?.tongueScoreOutOf100;
+      actual = tg.color.isValid ? tg.color.value! : "Not Checked";
+      target = "Normal Pink";
+      dataStrip = {
+        "Tongue Score": tScore != null ? "$tScore/100" : "--/100",
+        "Coating": tg.coating.isValid ? tg.coating.value! : "Missing",
+        "Cracks": tg.cracks.isValid ? tg.cracks.value! : "Missing",
+        "Moisture": tg.moisture.isValid ? tg.moisture.value! : "Missing",
+      };
     }
 
-    percent = percent.clamp(0.0, 1.0);
+    final double percent = (cat?.percentOfMax ?? 0.0).clamp(0.0, 1.0);
     String verdict; Color statusColor;
-    if (percent >= 0.9) { verdict = "EXCELLENT"; statusColor = const Color(0xFF059669); }
-    else if (percent >= 0.8) { verdict = "VERY GOOD"; statusColor = const Color(0xFFD97706); }
-    else if (percent >= 0.7) { verdict = "GOOD"; statusColor = const Color(0xFFFDE047); }
-    else { verdict = "POOR"; statusColor = const Color(0xFFB91C1C); }
+    if (cat == null || !cat.hasData) { verdict = "NO DATA"; statusColor = Colors.white54; }
+    else if (percent >= 0.9) { verdict = "EXCELLENT"; statusColor = const Color(0xFF059669); }
+    else if (percent >= 0.75) { verdict = "VERY GOOD"; statusColor = const Color(0xFF10B981); }
+    else if (percent >= 0.5) { verdict = "GOOD"; statusColor = const Color(0xFFD97706); }
+    else { verdict = "NEEDS FOCUS"; statusColor = const Color(0xFFB91C1C); }
 
     return Builder(
       key: key,
@@ -551,7 +453,7 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
         padding: const EdgeInsets.only(bottom: 12),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => pages[index])).then((_) => ref.invalidate(healthDataStreamProvider)),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => pages[index])).then((_) => _refreshHealthScoreData()),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -590,10 +492,13 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(categories[index].toUpperCase(), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: pitstopColors[index], letterSpacing: 1.2)),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                    decoration: BoxDecoration(color: statusColor.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-                                    child: Text("${(percent * 100).toInt()}% - $verdict", style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.w900)),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(color: statusColor.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                                      child: Text("${(percent * 100).toInt()}% - $verdict", maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.w900)),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -729,7 +634,7 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
         Navigator.push(
           context,
           MaterialPageRoute(builder: (context) => WorkoutScreen(activityType: activityType)),
-        ).then((_) => ref.invalidate(healthDataStreamProvider));
+        ).then((_) => _refreshHealthScoreData());
       },
     );
   }
