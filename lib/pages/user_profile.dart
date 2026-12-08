@@ -882,10 +882,8 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
           builder: (context, constraints) {
             final cardWidth = constraints.maxWidth;
             final textScale = (MediaQuery.textScalerOf(context).scale(14.0) / 14.0).clamp(1.0, 2.5);
-            final effectiveWidth = cardWidth / textScale;
-            // Keep centered avatar + 2-column layout across phone widths; use side-by-side only on tablet/wide viewports.
-            final isPhoneOrCompact = cardWidth < 460 || effectiveWidth < 420;
             final horizontalPad = cardWidth < 335 ? 16.0 : 20.0;
+            final colSpacing = cardWidth < 335 ? 12.0 : 16.0;
 
             return Container(
               width: double.infinity,
@@ -899,75 +897,68 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
                 builder: (context, innerConstraints) {
                   final innerWidth = innerConstraints.maxWidth;
                   final innerEffectiveWidth = innerWidth / textScale;
+                  final colWidth = ((innerWidth - colSpacing) / 2).clamp(90.0, double.infinity);
+                  final avatarSize = (colWidth * 0.68).clamp(68.0, 88.0);
+                  final stackTopSection = innerEffectiveWidth < 160;
+
                   final metricItems = [
                     _buildInfoField("Age", userAge),
                     _buildInfoField("Gender", userGender),
                     _buildInfoField("Height", "$userHeight cm"),
                     _buildInfoField("Weight", "$userWeight Kg"),
+                    _buildInfoField("BMI", userBMI.toStringAsFixed(1)),
+                    _buildInfoField("Goal", userGoal, isHighlighted: true),
                   ];
 
-                  if (isPhoneOrCompact) {
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (stackTopSection) ...[
                         Center(
                           child: _buildAgentAvatar(
                             fullName,
-                            avatarSize: 80,
+                            avatarSize: avatarSize,
                             maxLabelWidth: innerWidth,
                           ),
                         ),
-                        const SizedBox(height: 18),
-                        _buildResponsiveInfoGrid(items: metricItems, columns: 2),
-                        const SizedBox(height: 18),
-                        _buildSummaryMetricsSection(
-                          bmi: userBMI.toStringAsFixed(1),
-                          goal: userGoal,
-                          healthScore: healthScore,
-                          effectiveWidth: innerEffectiveWidth,
+                        const SizedBox(height: 16),
+                        Center(
+                          child: _buildHealthScoreBadge(
+                            healthScore,
+                            maxWidth: innerWidth,
+                          ),
                         ),
-                      ],
-                    );
-                  }
-
-                  final avatarColumnWidth = 116.0;
-                  final avatarSize = 88.0;
-                  final gap = 24.0;
-                  final rightWidth = (innerWidth - avatarColumnWidth - gap).clamp(120.0, double.infinity);
-                  final rightEffectiveWidth = rightWidth / textScale;
-                  final gridColumns = rightEffectiveWidth >= 290 ? 4 : 2;
-
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: avatarColumnWidth),
-                        child: _buildAgentAvatar(
-                          fullName,
-                          avatarSize: avatarSize,
-                          maxLabelWidth: avatarColumnWidth,
-                        ),
-                      ),
-                      SizedBox(width: gap),
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                      ] else
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            _buildResponsiveInfoGrid(
-                              items: metricItems,
-                              columns: gridColumns,
+                            Expanded(
+                              child: Center(
+                                child: _buildAgentAvatar(
+                                  fullName,
+                                  avatarSize: avatarSize,
+                                  maxLabelWidth: colWidth,
+                                ),
+                              ),
                             ),
-                            const SizedBox(height: 16),
-                            _buildSummaryMetricsSection(
-                              bmi: userBMI.toStringAsFixed(1),
-                              goal: userGoal,
-                              healthScore: healthScore,
-                              effectiveWidth: rightEffectiveWidth,
+                            SizedBox(width: colSpacing),
+                            Expanded(
+                              child: Center(
+                                child: _buildHealthScoreBadge(
+                                  healthScore,
+                                  maxWidth: colWidth,
+                                ),
+                              ),
                             ),
                           ],
                         ),
+                      const SizedBox(height: 20),
+                      _buildResponsiveInfoGrid(
+                        items: metricItems,
+                        columns: 2,
+                        horizontalSpacing: colSpacing,
+                        verticalSpacing: 16,
                       ),
                     ],
                   );
@@ -1065,60 +1056,12 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
     );
   }
 
-  Widget _buildSummaryMetricsSection({
-    required String bmi,
-    required String goal,
-    required String healthScore,
-    required double effectiveWidth,
+  Widget _buildHealthScoreBadge(
+    String healthScore, {
+    double maxWidth = 140,
   }) {
-    if (effectiveWidth >= 255) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Flexible(
-                  flex: 2,
-                  fit: FlexFit.loose,
-                  child: _buildInfoField("BMI", bmi),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  flex: 5,
-                  child: _buildInfoField("Goal", goal, isHighlighted: true),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          _buildHealthScoreBadge(healthScore),
-        ],
-      );
-    }
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(flex: 1, child: _buildInfoField("BMI", bmi)),
-            const SizedBox(width: 12),
-            Expanded(flex: 2, child: _buildInfoField("Goal", goal, isHighlighted: true)),
-          ],
-        ),
-        const SizedBox(height: 16),
-        _buildHealthScoreBadge(healthScore),
-      ],
-    );
-  }
-
-  Widget _buildHealthScoreBadge(String healthScore) {
     return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 88),
+      constraints: BoxConstraints(minWidth: 84, maxWidth: maxWidth),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -1126,6 +1069,7 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
           const Text(
             "HEALTH SCORE",
             textAlign: TextAlign.center,
+            softWrap: true,
             style: TextStyle(
               color: Colors.cyanAccent,
               fontSize: 9,
