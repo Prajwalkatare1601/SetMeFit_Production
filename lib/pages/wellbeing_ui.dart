@@ -9,7 +9,16 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart'; // Audio player import
 
 class WellbeingPage extends StatefulWidget {
-  const WellbeingPage({super.key});
+  final List<Map<String, dynamic>>? initialLogs;
+  final double? initialTargetSleep;
+  final bool skipInitialFetches;
+
+  const WellbeingPage({
+    super.key,
+    this.initialLogs,
+    this.initialTargetSleep,
+    this.skipInitialFetches = false,
+  });
   @override
   State<WellbeingPage> createState() => _WellbeingPageState();
 }
@@ -56,15 +65,25 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
   void initState() {
     super.initState();
     _pulseController = AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat(reverse: true);
-    _fetchLogs();
+    if (widget.initialLogs != null) {
+      _logs = List<Map<String, dynamic>>.from(widget.initialLogs!);
+    }
+    if (widget.initialTargetSleep != null) {
+      _targetSleep = widget.initialTargetSleep!;
+    }
+    if (!widget.skipInitialFetches) {
+      _fetchLogs();
+      _fetchUserTargets();
+    }
     _rotationController = AnimationController(vsync: this, duration: const Duration(seconds: 15))..repeat();
     _ringRotationController = AnimationController(vsync: this, duration: const Duration(seconds: 25))..repeat();
     _starController = AnimationController(vsync: this, duration: const Duration(seconds: 10))..repeat();
-    _fetchUserTargets();
   }
 
   @override
   void dispose() {
+    _pulseController.dispose();
+    _timelineScrollController.dispose();
     _rotationController.dispose();
     _ringRotationController.dispose();
     _starController.dispose();
@@ -164,26 +183,32 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
           .lte('log_date', DateFormat('yyyy-MM-dd').format(lastDay))
           .order('log_date', ascending: true);
 
-      setState(() {
-        _logs = List<Map<String, dynamic>>.from(response);
-      });
+      if (mounted) {
+        setState(() {
+          _logs = List<Map<String, dynamic>>.from(response);
+        });
+      }
 
       _scrollToActiveDay(); // Auto-scroll the timeline to the selected day
     } catch (e) {
       debugPrint("Sync Error: $e");
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
 // Helper to scroll timeline horizontally
   void _scrollToActiveDay() {
-    if (_timelineScrollController.hasClients) {
-      double screenWidth = MediaQuery.of(context).size.width;
-      double targetScroll = (_activeDayIndex * 60.0) - (screenWidth / 2) + 30;
+    if (_timelineScrollController.hasClients && mounted) {
+      final double screenWidth = MediaQuery.sizeOf(context).width;
+      final double itemStride = screenWidth < 600 ? 52.0 : 60.0;
+      final double targetScroll = (_activeDayIndex * itemStride) - (screenWidth / 2) + (itemStride / 2);
       _timelineScrollController.animateTo(
         targetScroll.clamp(0.0, _timelineScrollController.position.maxScrollExtent),
-        duration: const Duration(milliseconds: 500), curve: Curves.easeInOut,
+        duration: const Duration(milliseconds: 500),
+        curve: Curves.easeInOut,
       );
     }
   }
@@ -251,7 +276,9 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
     } catch (e) {
       debugPrint("Submit Error: $e");
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -299,9 +326,12 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
                       child: Icon(Icons.auto_awesome, color: kSolar, size: 18),
                     ),
                     const SizedBox(width: 12),
-                    Text(
-                      "UPDATE $_activeMetric",
-                      style: TextStyle(color: kSolar, fontSize: 14, fontWeight: FontWeight.w900, letterSpacing: 2),
+                    Expanded(
+                      child: Text(
+                        "UPDATE $_activeMetric",
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: kSolar, fontSize: 14, fontWeight: FontWeight.w900, letterSpacing: 2),
+                      ),
                     ),
                   ],
                 ),
@@ -412,52 +442,57 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
     }
   }
 
-  Widget _getMetricInsight(Map<String, dynamic> dayLog) {
+  Widget _getMetricInsight(
+    Map<String, dynamic> dayLog, {
+    double? maxBubbleWidth,
+    bool isMobile = false,
+    bool isNarrow = false,
+  }) {
     // 1. Scenario: No log exists for the selected date
     if (dayLog.isEmpty || dayLog['is_placeholder'] == true) {
-      return _insightNote("GHOSTED", "No data? Are we even friends? Log something!", Colors.white24);
+      return _insightNote("GHOSTED", "No data? Are we even friends? Log something!", Colors.white24, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
     }
 
     switch (_activeMetric) {
       case 'SLEEP':
         double s = (dayLog['sleep_hours'] ?? 0.0).toDouble();
-        if (s == 0) return _insightNote("VAMPIRE", "Zero sleep? How are you even awake?", Colors.red);
+        if (s == 0) return _insightNote("VAMPIRE", "Zero sleep? How are you even awake?", Colors.red, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
         return s < 5
-            ? _insightNote("ROAST", "Sleeping $s hr? You're a literal raccoon. Nap now.", Colors.deepOrangeAccent)
-            : _insightNote("YAY", "$s hrs! Look at you being a functional adult.", Colors.lightGreenAccent);
+            ? _insightNote("ROAST", "Sleeping $s hr? You're a literal raccoon. Nap now.", Colors.deepOrangeAccent, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow)
+            : _insightNote("YAY", "$s hrs! Look at you being a functional adult.", Colors.lightGreenAccent, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
 
       case 'ZEN':
         int z = (dayLog['meditation_min'] ?? 0).toInt();
-        if (z == 0) return _insightNote("CHAOS", "Your brain is a screaming group chat right now.", Colors.red);
+        if (z == 0) return _insightNote("CHAOS", "Your brain is a screaming group chat right now.", Colors.red, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
         return z < 10
-            ? _insightNote("FOCUS", "$z min? Almost there, don't let the thoughts win.", Colors.amber)
-            : _insightNote("CHILL", "$z min. You're basically a monk now. Teach me.", Colors.lightGreenAccent);
+            ? _insightNote("FOCUS", "$z min? Almost there, don't let the thoughts win.", Colors.amber, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow)
+            : _insightNote("CHILL", "$z min. You're basically a monk now. Teach me.", Colors.lightGreenAccent, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
 
       case 'SONIC':
         int m = (dayLog['music_min'] ?? 0).toInt();
-        if (m == 0) return _insightNote("MUTE", "The vibes are at zero. Play something quickly!", Colors.white24);
+        if (m == 0) return _insightNote("MUTE", "The vibes are at zero. Play something quickly!", Colors.white24, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
         return m < 20
-            ? _insightNote("LOW", "Vibes are dangerously low. Increase the volume.", Colors.red)
-            : _insightNote("VIBE", "Main character energy detected. I'm here for it.", Colors.lightGreenAccent);
+            ? _insightNote("LOW", "Vibes are dangerously low. Increase the volume.", Colors.red, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow)
+            : _insightNote("VIBE", "Main character energy detected. I'm here for it.", Colors.lightGreenAccent, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
 
       case 'MOOD':
         String mood = (dayLog['happiness_mood'] ?? 'Normal').toString().toLowerCase();
         if (mood.contains('delighted') || mood.contains('happy')) {
-          return _insightNote("GLOW", "Your energy is elite today. Keep shining!", Colors.lightGreenAccent);
+          return _insightNote("GLOW", "Your energy is elite today. Keep shining!", Colors.lightGreenAccent, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
         } else if (mood.contains('sad') || mood.contains('heartbroken')) {
-          return _insightNote("HUG", "Virtual pizza sent. Tomorrow will be better.", Colors.orangeAccent);
+          return _insightNote("HUG", "Virtual pizza sent. Tomorrow will be better.", Colors.orangeAccent, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
         } else {
-          return _insightNote("STEADY", "Balanced and chill. A solid day for a solid human.", Colors.yellow);
+          return _insightNote("STEADY", "Balanced and chill. A solid day for a solid human.", Colors.yellow, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
         }
 
       case 'HOBBY':
         String lvl = (dayLog['hobby_level'] ?? 'novice').toString().toLowerCase();
         if (lvl.contains('expert') || lvl.contains('talented')) {
-          return _insightNote("PRO", "Look at you becoming a master! Proud of you.", Colors.lightGreenAccent);
+          return _insightNote("PRO", "Look at you becoming a master! Proud of you.", Colors.lightGreenAccent, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
         } else if (lvl.contains('developing') || lvl.contains('exploring')) {
-          return _insightNote("GROW", "Progress is progress. You're getting there, bestie.", Colors.amber);
+          return _insightNote("GROW", "Progress is progress. You're getting there, bestie.", Colors.amber, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
         } else {
-          return _insightNote("START", "Everyone starts at zero. Just don't stop now!", Colors.yellow);
+          return _insightNote("START", "Everyone starts at zero. Just don't stop now!", Colors.yellow, maxBubbleWidth: maxBubbleWidth, isMobile: isMobile, isNarrow: isNarrow);
         }
 
       default:
@@ -465,7 +500,21 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
     }
   }
 
-  Widget _insightNote(String tag, String msg, Color color) {
+  Widget _insightNote(
+    String tag,
+    String msg,
+    Color color, {
+    double? maxBubbleWidth,
+    bool isMobile = false,
+    bool isNarrow = false,
+  }) {
+    final double resolvedMaxWidth = maxBubbleWidth ?? 220;
+    final EdgeInsets resolvedPadding = isMobile
+        ? (isNarrow
+            ? const EdgeInsets.fromLTRB(16, 11, 14, 18)
+            : const EdgeInsets.fromLTRB(18, 12, 16, 20))
+        : const EdgeInsets.fromLTRB(30, 20, 25, 32);
+
     return AnimatedBuilder(
       animation: _starController,
       builder: (context, child) {
@@ -476,10 +525,10 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
           painter: ThinkingCloudPainter(color: color, pulse: blinkValue),
           child: Container(
             // Wide horizontal padding for the stretch effect
-            padding: const EdgeInsets.fromLTRB(30, 20, 25, 32),
-            constraints: const BoxConstraints(
-              maxWidth: 220, // STRETCHED WIDTH
-              minHeight: 70,
+            padding: resolvedPadding,
+            constraints: BoxConstraints(
+              maxWidth: resolvedMaxWidth,
+              minHeight: isMobile ? (isNarrow ? 44 : 48) : 70,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -489,22 +538,23 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
                   tag.toUpperCase(),
                   style: TextStyle(
                     color: color,
-                    fontSize: 10,
+                    fontSize: isMobile ? (isNarrow ? 7.5 : 8.5) : 10,
                     fontWeight: FontWeight.w900,
-                    letterSpacing: 2.2,
+                    letterSpacing: isMobile ? 1.4 : 2.2,
                   ),
                 ),
-                const SizedBox(height: 6),
+                SizedBox(height: isMobile ? 3 : 6),
                 Text(
                   msg,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  softWrap: true,
+                  style: TextStyle(
                     color: Colors.white,
-                    fontSize: 12,
-                    height: 1.2,
+                    fontSize: isMobile ? (isNarrow ? 9.0 : 9.5) : 12,
+                    height: isMobile ? 1.15 : 1.2,
                     fontWeight: FontWeight.bold,
                     fontStyle: FontStyle.italic,
-                    shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                    shadows: const [Shadow(color: Colors.black54, blurRadius: 4)],
                   ),
                 ),
               ],
@@ -534,7 +584,12 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
               _fetchLogs();
             } : null,
           ),
-          Text(monthStr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 2)),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(monthStr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 2)),
+            ),
+          ),
           IconButton(
             icon: Icon(Icons.arrow_forward_ios, color: canGoForward ? kSolar : Colors.white30, size: 20),
             onPressed: canGoForward ? () {
@@ -550,54 +605,65 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
 
   Widget _buildTimeline() {
     final daysInMonth = DateTime(_selectedYear, _selectedMonth + 1, 0).day;
-    return SizedBox(
-      height: 50,
-      child: ListView.builder(
-        controller: _timelineScrollController,
-        scrollDirection: Axis.horizontal,
-        itemCount: daysInMonth,
-        padding: const EdgeInsets.symmetric(horizontal: 15),
-        itemBuilder: (context, index) {
-          bool isSelected = _activeDayIndex == index;
-          return GestureDetector(
-            onTap: () {
-              setState(() {
-                _activeDayIndex = index;
-              });
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool isMobile = constraints.maxWidth < 600;
+        final double cardWidth = isMobile ? 44.0 : 50.0;
+        final double hMargin = isMobile ? 4.0 : 5.0;
+        final double timelineHeight = isMobile ? 56.0 : 54.0;
+
+        return SizedBox(
+          height: timelineHeight,
+          child: ListView.builder(
+            controller: _timelineScrollController,
+            scrollDirection: Axis.horizontal,
+            itemCount: daysInMonth,
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 15),
+            itemBuilder: (context, index) {
+              bool isSelected = _activeDayIndex == index;
+              return GestureDetector(
+                onTap: () {
+                  setState(() {
+                    _activeDayIndex = index;
+                  });
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  width: cardWidth,
+                  margin: EdgeInsets.symmetric(horizontal: hMargin, vertical: 5),
+                  decoration: BoxDecoration(
+                    // DESIGN REMAINS INTACT
+                    color: isSelected ? kSolar : Colors.white.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(15),
+                    border: isSelected ? Border.all(color: Colors.white24) : null,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        "${index + 1}",
+                        style: TextStyle(
+                          color: isSelected ? Colors.black : Colors.white,
+                          fontSize: isMobile ? 13 : 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        DateFormat('E').format(DateTime(_selectedYear, _selectedMonth, index + 1)).toUpperCase(),
+                        style: TextStyle(
+                          color: isSelected ? Colors.black54 : Colors.white24,
+                          fontSize: 8,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
             },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              width: 50,
-              margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
-              decoration: BoxDecoration(
-                // DESIGN REMAINS INTACT
-                color: isSelected ? kSolar : Colors.white.withOpacity(0.05),
-                borderRadius: BorderRadius.circular(15),
-                border: isSelected ? Border.all(color: Colors.white24) : null,
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    "${index + 1}",
-                    style: TextStyle(
-                      color: isSelected ? Colors.black : Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  Text(
-                    DateFormat('E').format(DateTime(_selectedYear, _selectedMonth, index + 1)).toUpperCase(),
-                    style: TextStyle(
-                      color: isSelected ? Colors.black54 : Colors.white24,
-                      fontSize: 8,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -639,33 +705,46 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
   }
 
   Widget _buildUnifiedTrackButton() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: GestureDetector(
-        onTap: () => _showTrackingSelection(context),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 20),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [kSolar.withOpacity(0.2), Colors.black],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool isMobile = constraints.maxWidth < 600;
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 20),
+          child: GestureDetector(
+            onTap: () => _showTrackingSelection(context),
+            child: Container(
+              width: double.infinity,
+              padding: EdgeInsets.symmetric(vertical: isMobile ? 18 : 20, horizontal: 16),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [kSolar.withValues(alpha: 0.2), Colors.black],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: kSolar.withValues(alpha: 0.4), width: 1.5),
+                boxShadow: [BoxShadow(color: kSolar.withValues(alpha: 0.1), blurRadius: 15, spreadRadius: 2)],
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.radar, color: kSolar, size: isMobile ? 20 : 22),
+                  const SizedBox(width: 12),
+                  const Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        "TRACK ACTIVITY",
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, letterSpacing: 2),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: kSolar.withOpacity(0.4), width: 1.5),
-            boxShadow: [BoxShadow(color: kSolar.withOpacity(0.1), blurRadius: 15, spreadRadius: 2)],
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.radar, color: kSolar, size: 22),
-              const SizedBox(width: 12),
-              const Text("TRACK ACTIVITY", style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, letterSpacing: 2)),
-            ],
-          ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -745,43 +824,146 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
   }
 
   Widget _buildHeader() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 15),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          IconButton(icon: Icon(Icons.arrow_back_ios, color: kSolar, size: 18), onPressed: () {Navigator.of(context).pop();}),
-          Text("MENTAL WELL BEING ", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 4, fontSize: 16)),
-          Row(children: [
-            _topBtn("SCRIBBLE", kSolar, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ScribblePage()))),
-            const SizedBox(width: 8),
-            _topBtn("ARCADE", kGold, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GameArcadePage()))),
-          ])
-        ],
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double w = constraints.maxWidth;
+        final bool isMobile = w < 600;
+        final bool isNarrow = w < 360;
+
+        if (!isMobile) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 15),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  icon: Icon(Icons.arrow_back_ios, color: kSolar, size: 18),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                  },
+                ),
+                const Text(
+                  "MENTAL WELL BEING ",
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 4, fontSize: 16),
+                ),
+                Row(
+                  children: [
+                    _topBtn("SCRIBBLE", kSolar, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ScribblePage()))),
+                    const SizedBox(width: 8),
+                    _topBtn("ARCADE", kGold, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GameArcadePage()))),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }
+
+        final double hPad = isNarrow ? 8 : 12;
+        final double btnHPad = isNarrow ? 6 : 8;
+        final double btnVPad = isNarrow ? 4 : 5;
+        final double btnFont = isNarrow ? 8.5 : 9;
+        final double btnGap = isNarrow ? 4 : 6;
+
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 4),
+          child: Row(
+            children: [
+              SizedBox(
+                width: isNarrow ? 32 : 36,
+                height: 36,
+                child: IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  icon: Icon(Icons.arrow_back_ios, color: kSolar, size: isNarrow ? 16 : 18),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                  },
+                ),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      "MENTAL WELL BEING",
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: isNarrow ? 1.0 : 1.6,
+                        fontSize: isNarrow ? 11.5 : 13,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _topBtn(
+                    "SCRIBBLE",
+                    kSolar,
+                    () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ScribblePage())),
+                    hPad: btnHPad,
+                    vPad: btnVPad,
+                    fontSize: btnFont,
+                  ),
+                  SizedBox(width: btnGap),
+                  _topBtn(
+                    "ARCADE",
+                    kGold,
+                    () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GameArcadePage())),
+                    hPad: btnHPad,
+                    vPad: btnVPad,
+                    fontSize: btnFont,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
-  Widget _topBtn(String t, Color c, VoidCallback a) => GestureDetector(
-    onTap: a,
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(border: Border.all(color: c), borderRadius: BorderRadius.circular(4)),
-      child: Text(t, style: TextStyle(color: c, fontSize: 9, fontWeight: FontWeight.bold)),
-    ),
-  );
+  Widget _topBtn(
+    String t,
+    Color c,
+    VoidCallback a, {
+    double hPad = 10,
+    double vPad = 5,
+    double fontSize = 9,
+  }) =>
+      GestureDetector(
+        onTap: a,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+          decoration: BoxDecoration(border: Border.all(color: c), borderRadius: BorderRadius.circular(4)),
+          child: Text(t, style: TextStyle(color: c, fontSize: fontSize, fontWeight: FontWeight.bold)),
+        ),
+      );
 
-  Widget _sectionTitle(String t) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.only(left: 20, top: 10, bottom: 5),
-    child: Text(t, style: TextStyle(color: kSolar.withOpacity(0.8), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 3)),
-  );
+  Widget _sectionTitle(String t) => LayoutBuilder(
+        builder: (context, constraints) {
+          final double hPad = constraints.maxWidth < 600 ? 14 : 20;
+          return Container(
+            width: double.infinity,
+            padding: EdgeInsets.only(left: hPad, right: hPad, top: 10, bottom: 5),
+            child: Text(
+              t,
+              style: TextStyle(color: kSolar.withValues(alpha: 0.8), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 3),
+            ),
+          );
+        },
+      );
 
   Widget _build5RingOrbitalCore() {
-    if (_isLoading) return const SizedBox(height: 320, child: Center(child: CircularProgressIndicator()));
+    if (_isLoading) return const SizedBox(height: 180, child: Center(child: CircularProgressIndicator()));
 
     final String selectedDateStr = DateFormat('yyyy-MM-dd').format(
-        DateTime(_selectedYear, _selectedMonth, _activeDayIndex + 1)
+      DateTime(_selectedYear, _selectedMonth, _activeDayIndex + 1),
     );
     final dayLog = _logs.firstWhere((l) => l['log_date'] == selectedDateStr, orElse: () => {});
 
@@ -790,54 +972,87 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
       return unit.isEmpty ? "${dayLog[key]}" : "${dayLog[key]} $unit";
     }
 
-    const double tilt = 0.3;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double availableWidth = constraints.maxWidth.isFinite && constraints.maxWidth > 0
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final bool isCompact = availableWidth < 500;
+        final bool isNarrow = availableWidth < 350;
 
-    // REDUCED WIDTH: Radius increments adjusted to stay within 360-380dp screens
-    final List<Map<String, dynamic>> planetConfigs = [
-      {'rx': 60.0,  'c': kSolar, 'i': Icons.bed, 'l': "SLEEP", 'v': getVal('sleep_hours', 'HR'), 'off': 0.0},
-      {'rx': 95.0,  'c': Colors.orange, 'i': Icons.self_improvement, 'l': "ZEN", 'v': getVal('meditation_min', 'MIN'), 'off': 1.5},
-      {'rx': 130.0, 'c': kCyber, 'i': Icons.music_note, 'l': "SONIC", 'v': getVal('music_min', 'MIN'), 'off': 3.0},
-      {'rx': 165.0, 'c': kGold, 'i': Icons.mood, 'l': "MOOD", 'v': getVal('happiness_mood'), 'off': 4.5},
-      {'rx': 195.0, 'c': Colors.orangeAccent, 'i': Icons.military_tech, 'l': "HOBBY", 'v': getVal('hobby_level'), 'off': 6.0},
-    ];
+        // Calculate safe outer radius from available width so all 5 rings + planets + labels stay within bounds.
+        final double planetMaxWidth = isNarrow ? 48.0 : (isCompact ? 54.0 : 78.0);
+        final double maxScale = isCompact ? 1.12 : 1.3;
+        final double horizontalEdgeMargin = isCompact ? (planetMaxWidth * maxScale / 2) + 6.0 : 44.0;
+        final double maxRx = isCompact
+            ? (availableWidth / 2 - horizontalEdgeMargin).clamp(96.0, 195.0)
+            : 195.0;
+        final double scaleRatio = maxRx / 195.0;
+        final double tilt = isCompact ? (availableWidth < 400 ? 0.36 : 0.33) : 0.30;
+        final double sunSize = isCompact ? (60.0 * scaleRatio).clamp(36.0, 60.0) : 60.0;
+        final double maxRy = maxRx * tilt;
+        final double orbitHeight = isCompact ? (maxRy * 2) + 64.0 : 176.0;
 
-    return SizedBox(
-      height: 150,
-      width: double.infinity,
-      child: AnimatedBuilder(
-        animation: _rotationController,
-        builder: (context, child) {
-          List<Widget> backElements = [];
-          List<Widget> frontElements = [];
+        final List<Map<String, dynamic>> planetConfigs = [
+          {'rx': 60.0 * scaleRatio,  'c': kSolar, 'i': Icons.bed, 'l': "SLEEP", 'v': getVal('sleep_hours', 'HR'), 'off': 0.0},
+          {'rx': 95.0 * scaleRatio,  'c': Colors.orange, 'i': Icons.self_improvement, 'l': "ZEN", 'v': getVal('meditation_min', 'MIN'), 'off': 1.5},
+          {'rx': 130.0 * scaleRatio, 'c': kCyber, 'i': Icons.music_note, 'l': "SONIC", 'v': getVal('music_min', 'MIN'), 'off': 3.0},
+          {'rx': 165.0 * scaleRatio, 'c': kGold, 'i': Icons.mood, 'l': "MOOD", 'v': getVal('happiness_mood'), 'off': 4.5},
+          {'rx': 195.0 * scaleRatio, 'c': Colors.orangeAccent, 'i': Icons.military_tech, 'l': "HOBBY", 'v': getVal('hobby_level'), 'off': 6.0},
+        ];
 
-          for (var p in planetConfigs) {
-            double angle = _rotationController.value * 2 * math.pi + p['off'];
-            double x = math.cos(angle) * p['rx'];
-            double y = math.sin(angle) * p['rx'] * tilt;
-            double depth = math.sin(angle);
+        return SizedBox(
+          height: orbitHeight,
+          width: double.infinity,
+          child: AnimatedBuilder(
+            animation: _rotationController,
+            builder: (context, child) {
+              List<Widget> backElements = [];
+              List<Widget> frontElements = [];
 
-            Widget planetWidget = Transform.translate(
-              offset: Offset(x, y),
-              child: _buildPlanetWidget(p['c'], p['i'], p['l'], p['v'], depth),
-            );
+              for (var p in planetConfigs) {
+                final double rx = p['rx'] as double;
+                final double angle = _rotationController.value * 2 * math.pi + (p['off'] as double);
+                final double x = math.cos(angle) * rx;
+                final double y = math.sin(angle) * rx * tilt;
+                final double depth = math.sin(angle);
 
-            if (depth < 0) backElements.add(planetWidget);
-            else frontElements.add(planetWidget);
-          }
+                Widget planetWidget = Transform.translate(
+                  offset: Offset(x, y),
+                  child: _buildPlanetWidget(
+                    p['c'] as Color,
+                    p['i'] as IconData,
+                    p['l'] as String,
+                    p['v'] as String,
+                    depth,
+                    isCompact: isCompact,
+                    maxWidth: planetMaxWidth,
+                  ),
+                );
 
-          return Stack(
-            alignment: Alignment.center,
-            children: [
-              for (var p in planetConfigs)
-                _buildRingPath(p['rx'], p['rx'] * tilt, p['c']),
+                if (depth < 0) {
+                  backElements.add(planetWidget);
+                } else {
+                  frontElements.add(planetWidget);
+                }
+              }
 
-              ...backElements,
-              _buildSunWidget(), // Now uses Orange/Yellow/Red
-              ...frontElements,
-            ],
-          );
-        },
-      ),
+              return Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  for (var p in planetConfigs)
+                    _buildRingPath(p['rx'] as double, (p['rx'] as double) * tilt, p['c'] as Color),
+
+                  ...backElements,
+                  _buildSunWidget(sunSize: sunSize),
+                  ...frontElements,
+                ],
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
@@ -847,16 +1062,17 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
       height: ry * 2,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.all(Radius.elliptical(rx, ry)),
-        border: Border.all(color: c.withOpacity(0.12), width: 1.0),
+        border: Border.all(color: c.withValues(alpha: 0.12), width: 1.0),
       ),
     );
   }
 
-  Widget _buildSunWidget() {
+  Widget _buildSunWidget({double sunSize = 60.0}) {
     return AnimatedBuilder(
       animation: _starController,
       builder: (context, child) => Container(
-        width: 60, height: 60,
+        width: sunSize,
+        height: sunSize,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           gradient: const RadialGradient(
@@ -869,13 +1085,13 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.red.withOpacity(0.5 * _starController.value),
-              blurRadius: 35,
-              spreadRadius: 8 * _starController.value,
+              color: Colors.red.withValues(alpha: 0.5 * _starController.value),
+              blurRadius: 35 * (sunSize / 60.0),
+              spreadRadius: 8 * (sunSize / 60.0) * _starController.value,
             ),
             BoxShadow(
-              color: Colors.orange.withOpacity(0.4),
-              blurRadius: 15,
+              color: Colors.orange.withValues(alpha: 0.4),
+              blurRadius: 15 * (sunSize / 60.0),
             ),
           ],
         ),
@@ -883,33 +1099,60 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
     );
   }
 
-  Widget _buildPlanetWidget(Color c, IconData icon, String label, String value, double depth) {
-    double scale = 0.8 + (depth + 1) / 2 * 0.5; // Scale from 0.8x to 1.3x
-    double opacity = 0.4 + (depth + 1) / 2 * 0.6; // Fade to 40% when at back
+  Widget _buildPlanetWidget(
+    Color c,
+    IconData icon,
+    String label,
+    String value,
+    double depth, {
+    bool isCompact = false,
+    double maxWidth = 78.0,
+  }) {
+    final double minScale = isCompact ? 0.74 : 0.8;
+    final double scaleRange = isCompact ? 0.38 : 0.5;
+    final double scale = minScale + (depth + 1) / 2 * scaleRange;
+    final double opacity = 0.4 + (depth + 1) / 2 * 0.6; // Fade to 40% when at back
 
     return Center( // Ensures the translate anchor is the icon center
       child: Transform.scale(
         scale: scale,
         child: Opacity(
           opacity: opacity,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(label, style: TextStyle(color: c, fontSize: 7, fontWeight: FontWeight.w900, letterSpacing: 1)),
-              const SizedBox(height: 4),
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: Colors.black,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: c, width: 2),
-                  boxShadow: [BoxShadow(color: c.withOpacity(0.3), blurRadius: 10 * scale)],
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(color: c, fontSize: isCompact ? 6.5 : 7, fontWeight: FontWeight.w900, letterSpacing: 1),
+                  ),
                 ),
-                child: Icon(icon, color: c, size: 12),
-              ),
-              const SizedBox(height: 4),
-              Text(value.toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold)),
-            ],
+                SizedBox(height: isCompact ? 2 : 4),
+                Container(
+                  padding: EdgeInsets.all(isCompact ? 4.5 : 6),
+                  decoration: BoxDecoration(
+                    color: Colors.black,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: c, width: isCompact ? 1.5 : 2),
+                    boxShadow: [BoxShadow(color: c.withValues(alpha: 0.3), blurRadius: 10 * scale)],
+                  ),
+                  child: Icon(icon, color: c, size: isCompact ? 10 : 12),
+                ),
+                SizedBox(height: isCompact ? 2 : 4),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    value.toUpperCase(),
+                    maxLines: 1,
+                    style: TextStyle(color: Colors.white, fontSize: isCompact ? 8 : 9, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -917,14 +1160,12 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
   }
 
   Widget _buildAmplifyTrendCard() {
-
-
     final String selectedDateStr = DateFormat('yyyy-MM-dd').format(
-        DateTime(_selectedYear, _selectedMonth, _activeDayIndex + 1)
+      DateTime(_selectedYear, _selectedMonth, _activeDayIndex + 1),
     );
 
     final dayLog = _logs.firstWhere(
-          (l) => l['log_date'] == selectedDateStr,
+      (l) => l['log_date'] == selectedDateStr,
       orElse: () => {},
     );
 
@@ -939,168 +1180,269 @@ class _WellbeingPageState extends State<WellbeingPage> with TickerProviderStateM
     final Color accentColor = config['color'] as Color;
     final bool isMissingData = dayLog.isEmpty || dayLog[config['key']] == null;
 
-    return Container(
-      margin: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFFB33F10),
-            Color(0xFF000000),
-            Color(0xFF000000),
-            Color(0xFFE68A00),
-          ],
-          stops: [0.0, 0.25, 0.75, 1.0],
-        ),
-        border: Border.all(color: const Color(0xFFFFB347).withOpacity(0.25), width: 1.5),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: Stack(
-          children: [
-            Positioned(
-              top: -40, left: -40,
-              child: Container(
-                width: 150, height: 150,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(colors: [const Color(0xFFB33F10).withOpacity(0.15), Colors.transparent]),
+    Widget buildMetricInfoBlock(bool isMobile) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              Icon(config['icon'] as IconData, color: accentColor, size: 18),
+              Text(
+                _activeMetric,
+                style: TextStyle(color: accentColor, fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: 1.2),
+              ),
+              Text("| Enter Log ", style: TextStyle(color: accentColor, fontSize: 12, fontWeight: FontWeight.w900)),
+              AnimatedBuilder(
+                animation: _starController,
+                builder: (context, child) {
+                  double fastPulse = (sin(_starController.value * 8 * pi) + 1) / 2;
+                  bool shouldPulse = isMissingData && _isEditable();
+                  return GestureDetector(
+                    onTap: _isEditable() ? () => _showEditLogDialog(selectedDateStr) : null,
+                    child: Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: accentColor.withValues(alpha: shouldPulse ? 0.1 + (fastPulse * 0.4) : 0.1),
+                        border: Border.all(color: shouldPulse ? accentColor.withValues(alpha: fastPulse) : accentColor.withValues(alpha: 0.2)),
+                        boxShadow: [
+                          if (shouldPulse) BoxShadow(color: accentColor.withValues(alpha: 0.6 * fastPulse), blurRadius: 10 * fastPulse),
+                        ],
+                      ),
+                      child: const Icon(Icons.edit_square, size: 12, color: Colors.white),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  val(config['key'] as String, config['unit'] as String).toUpperCase(),
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white, fontSize: isMobile ? 20 : 22, fontWeight: FontWeight.w900),
                 ),
               ),
+              if (!isMissingData) ...[
+                const SizedBox(width: 6),
+                const Icon(Icons.check_circle, color: Colors.green, size: 17),
+              ],
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            "GOAL: ${config['target']} ${config['unit']}",
+            style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.bold),
+          ),
+        ],
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, outerConstraints) {
+        final bool isMobile = outerConstraints.maxWidth < 600;
+        final bool isNarrow = outerConstraints.maxWidth < 360;
+        final double cardPad = isNarrow ? 12.0 : (isMobile ? 14.0 : 16.0);
+        final double innerWidth = (outerConstraints.maxWidth - 24 - (cardPad * 2)).clamp(200.0, 2000.0);
+        // Scale Ghost bubble 30-40% smaller on mobile (132 px at 320, ~144 at 360, 154 at 390) vs 220 px desktop
+        final double mobileBubbleWidth = (innerWidth * 0.47).clamp(132.0, 154.0);
+
+        final List<String> tabs = ['SLEEP', 'ZEN', 'SONIC', 'MOOD', 'HOBBY'];
+        final double tabHPad = isNarrow ? 8.0 : (isMobile ? 9.5 : 12.0);
+        final double tabGap = isNarrow ? 5.0 : (isMobile ? 6.0 : 8.0);
+        final double tabFont = isNarrow ? 9.5 : 10.0;
+
+        return Container(
+          margin: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFFB33F10),
+                Color(0xFF000000),
+                Color(0xFF000000),
+                Color(0xFFE68A00),
+              ],
+              stops: [0.0, 0.25, 0.75, 1.0],
             ),
-            Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  // 1. Metric Selection Row
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: ['SLEEP', 'ZEN', 'SONIC', 'MOOD', 'HOBBY'].map((m) {
-                        bool isSel = _activeMetric == m;
-                        Color btnCol = (m == 'SLEEP' ? kSolar : m == 'ZEN' ? Colors.orangeAccent : m == 'SONIC' ? kCyber : m == 'MOOD' ? kGold : Colors.orange);
-                        return GestureDetector(
-                          onTap: () => setState(() => _activeMetric = m),
-                          child: Container(
-                            margin: const EdgeInsets.only(right: 8, bottom: 16),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: isSel ? btnCol.withOpacity(0.2) : Colors.white.withOpacity(0.05),
-                              border: Border.all(color: isSel ? btnCol : Colors.white10),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(m, style: TextStyle(color: isSel ? btnCol : Colors.white54, fontSize: 10, fontWeight: FontWeight.bold)),
-                          ),
-                        );
-                      }).toList(),
+            border: Border.all(color: const Color(0xFFFFB347).withValues(alpha: 0.25), width: 1.5),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: Stack(
+              children: [
+                Positioned(
+                  top: -40,
+                  left: -40,
+                  child: Container(
+                    width: 150,
+                    height: 150,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(colors: [const Color(0xFFB33F10).withValues(alpha: 0.15), Colors.transparent]),
                     ),
                   ),
-
-                  // 2. Split Section: Data Left / Thinking Cloud Right
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                ),
+                Padding(
+                  padding: EdgeInsets.all(cardPad),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      // LEFT COLUMN: Metric Info & Value
-                      Expanded(
-                        flex: 4,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(config['icon'] as IconData, color: accentColor, size: 18),
-                                const SizedBox(width: 4),
-                                Text(
-                                  _activeMetric,
-                                  style: TextStyle(color: accentColor, fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: 1.2),
-                                ),
-                                const SizedBox(width: 4),
-                                Text("| Enter Log ", style: TextStyle(color: accentColor, fontSize: 12, fontWeight: FontWeight.w900)),
-                                AnimatedBuilder(
-                                  animation: _starController,
-                                  builder: (context, child) {
-                                    double fastPulse = (sin(_starController.value * 8 * pi) + 1) / 2;
-                                    bool shouldPulse = isMissingData && _isEditable();
+                      // 1. Metric Selection Row
+                      Builder(
+                        builder: (context) {
+                          final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                          final Widget tabRow = Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              for (int idx = 0; idx < tabs.length; idx++)
+                                Builder(
+                                  builder: (context) {
+                                    final String m = tabs[idx];
+                                    final bool isSel = _activeMetric == m;
+                                    final Color btnCol = (m == 'SLEEP'
+                                        ? kSolar
+                                        : m == 'ZEN'
+                                            ? Colors.orangeAccent
+                                            : m == 'SONIC'
+                                                ? kCyber
+                                                : m == 'MOOD'
+                                                    ? kGold
+                                                    : Colors.orange);
                                     return GestureDetector(
-                                        onTap: _isEditable() ? () => _showEditLogDialog(selectedDateStr) : null,                                    child: Container(
-                                        padding: const EdgeInsets.all(6),
+                                      onTap: () => setState(() => _activeMetric = m),
+                                      child: Container(
+                                        margin: EdgeInsets.only(right: idx == tabs.length - 1 ? 0 : tabGap, bottom: 14),
+                                        padding: EdgeInsets.symmetric(horizontal: tabHPad, vertical: 6),
                                         decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: accentColor.withOpacity(shouldPulse ? 0.1 + (fastPulse * 0.4) : 0.1),
-                                          border: Border.all(color: shouldPulse ? accentColor.withOpacity(fastPulse) : accentColor.withOpacity(0.2)),
-                                          boxShadow: [
-                                            if (shouldPulse) BoxShadow(color: accentColor.withOpacity(0.6 * fastPulse), blurRadius: 10 * fastPulse)
-                                          ],
+                                          color: isSel ? btnCol.withValues(alpha: 0.2) : Colors.white.withValues(alpha: 0.05),
+                                          border: Border.all(color: isSel ? btnCol : Colors.white10),
+                                          borderRadius: BorderRadius.circular(8),
                                         ),
-                                        child: const Icon(Icons.edit_square, size: 12, color: Colors.white),
+                                        child: Text(
+                                          m,
+                                          style: TextStyle(color: isSel ? btnCol : Colors.white54, fontSize: tabFont, fontWeight: FontWeight.bold),
+                                        ),
                                       ),
                                     );
                                   },
                                 ),
-                              ],
+                            ],
+                          );
+
+                          if (isMobile && textScale <= 1.15) {
+                            return SizedBox(
+                              width: innerWidth,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.center,
+                                child: tabRow,
+                              ),
+                            );
+                          }
+
+                          return SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: tabRow,
+                          );
+                        },
+                      ),
+
+                      // 2. Split Section: Data Left / Thinking Cloud Upper-Right
+                      if (isMobile)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: buildMetricInfoBlock(true),
                             ),
-                            const SizedBox(height: 2),
-                            Row(
-                              children: [
-                                Text(
-                                  val(config['key'] as String, config['unit'] as String).toUpperCase(),
-                                  style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900),
+                            const SizedBox(width: 6),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: mobileBubbleWidth),
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: _getMetricInsight(
+                                  dayLog,
+                                  maxBubbleWidth: mobileBubbleWidth,
+                                  isMobile: true,
+                                  isNarrow: isNarrow,
                                 ),
-                                const SizedBox(width: 4),
-                                if (!isMissingData) ...[
-                                  const Icon(Icons.check_circle, color: Colors.green, size: 17),
-                                ],
-                              ],
+                              ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              "GOAL: ${config['target']} ${config['unit']}",
-                              style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.bold),
+                          ],
+                        )
+                      else
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            // LEFT COLUMN: Metric Info & Value
+                            Expanded(
+                              flex: 4,
+                              child: buildMetricInfoBlock(false),
+                            ),
+                            const SizedBox(width: 8),
+                            // RIGHT COLUMN: The Thinking Cloud Insight
+                            Expanded(
+                              flex: 5,
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: _getMetricInsight(dayLog),
+                              ),
                             ),
                           ],
                         ),
-                      ),
 
-                      // RIGHT COLUMN: The Thinking Cloud Insight
-                      Expanded(
-                        flex: 5,
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: _getMetricInsight(dayLog),
+                      const SizedBox(height: 12),
+
+                      // 5. GRAPH AREA
+                      Container(
+                        width: double.infinity,
+                        padding: EdgeInsets.all(isMobile ? 10 : 12),
+                        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.3), borderRadius: BorderRadius.circular(16)),
+                        child: LayoutBuilder(
+                          builder: (context, chartConstraints) {
+                            final double chartWidth = chartConstraints.maxWidth.isFinite && chartConstraints.maxWidth > 0
+                                ? chartConstraints.maxWidth
+                                : innerWidth - 24;
+                            final double chartHeight = isMobile ? 160.0 : 155.0;
+                            return SizedBox(
+                              width: chartWidth,
+                              height: chartHeight,
+                              child: ClipRect(
+                                child: CustomPaint(
+                                  size: Size(chartWidth, chartHeight),
+                                  painter: MetricLinePainter(
+                                    data: _getGraphData(),
+                                    metricKey: config['key'] as String,
+                                    target: config['target'],
+                                    lineColor: accentColor,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ],
                   ),
-
-                  const SizedBox(height: 10),
-
-                  // 5. GRAPH AREA
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: Colors.black.withOpacity(0.3), borderRadius: BorderRadius.circular(16)),
-                    child: SizedBox(
-                      height: 150,
-                      child: CustomPaint(
-                        size: Size(MediaQuery.of(context).size.width - 60, 120),
-                        painter: MetricLinePainter(
-                          data: _getGraphData(),
-                          metricKey: config['key'] as String,
-                          target: config['target'],
-                          lineColor: accentColor,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -1907,12 +2249,20 @@ class MetricLinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (data.isEmpty) return;
+    if (data.isEmpty || size.width <= 0 || size.height <= 0) return;
 
-    // Use total width divided by 6 segments (for 7 points)
-    final double widthStep = size.width / 6;
-    const double vPadding = 30;
-    double chartHeight = size.height - (vPadding * 2);
+    final bool isCategorical = metricKey == 'happiness_mood' || metricKey == 'hobby_level';
+    final bool isNarrow = size.width < 340;
+    final double leftInset = isCategorical ? (isNarrow ? 44.0 : 52.0) : (isNarrow ? 22.0 : 28.0);
+    final double rightInset = isNarrow ? 18.0 : 22.0;
+    final double topPadding = 24.0;
+    final double bottomPadding = 28.0;
+
+    final double plotWidth = (size.width - leftInset - rightInset).clamp(1.0, double.infinity);
+    final double chartHeight = (size.height - topPadding - bottomPadding).clamp(1.0, double.infinity);
+    final int segments = data.length > 1 ? data.length - 1 : 1;
+    final double widthStep = plotWidth / segments;
+    final double baselineY = topPadding + chartHeight;
 
     // Scaling Logic
     double targetVal = _normalize(target);
@@ -1929,95 +2279,117 @@ class MetricLinePainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
 
     // --- 1. DRAW AXES ---
-    canvas.drawLine(Offset(0, vPadding / 2), Offset(0, size.height - vPadding + 5), axisPaint);
-    canvas.drawLine(Offset(-5, size.height - vPadding + 5), Offset(size.width, size.height - vPadding + 5), axisPaint);
+    canvas.drawLine(Offset(leftInset, topPadding * 0.5), Offset(leftInset, baselineY + 4), axisPaint);
+    canvas.drawLine(Offset(leftInset - 4, baselineY + 4), Offset(size.width - rightInset + 6, baselineY + 4), axisPaint);
 
-    // --- 2. DRAW Y-AXIS UNIT INTERVALS (NEW) ---
+    // --- 2. DRAW Y-AXIS UNIT INTERVALS ---
     int intervals = 5;
+    final double yLabelFont = isCategorical ? (isNarrow ? 6.0 : 7.0) : (isNarrow ? 7.0 : 7.5);
     for (int i = 0; i <= intervals; i++) {
       double pct = i / intervals;
-      double y = size.height - vPadding - (pct * chartHeight);
+      double y = baselineY - (pct * chartHeight);
 
       // Draw small tick mark
-      canvas.drawLine(Offset(-3, y), Offset(0, y), axisPaint);
+      canvas.drawLine(Offset(leftInset - 3, y), Offset(leftInset, y), axisPaint);
 
-      // Draw Interval Label
+      // Draw Interval Label right-aligned to the left of the Y-axis
       String intervalText = _getIntervalLabel(pct * maxVal);
-      _drawText(canvas, Offset(-15, y - 5), intervalText, Colors.white38, 7);
+      _drawRightAlignedText(canvas, Offset(leftInset - 5, y - (yLabelFont * 0.65)), intervalText, Colors.white38, yLabelFont);
     }
 
-    // --- ADDED: DRAW DOTTED TARGET LINE ---
-    final double targetY = size.height - vPadding - (targetVal / maxVal * chartHeight);
+    // --- 3. DRAW DOTTED TARGET LINE ---
+    final double targetY = baselineY - (targetVal / maxVal * chartHeight);
     final Paint targetPaint = Paint()
-      ..color = Colors.green.withOpacity(0.5)
+      ..color = Colors.green.withValues(alpha: 0.5)
       ..strokeWidth = 1.5
       ..style = PaintingStyle.stroke;
 
-    double dashWidth = 5;
-    double dashSpace = 5;
-    double startX = 0;
-    while (startX < size.width) {
+    const double dashWidth = 5;
+    const double dashSpace = 5;
+    double startX = leftInset;
+    final double endX = size.width - rightInset;
+    while (startX < endX) {
+      final double segEnd = math.min(startX + dashWidth, endX);
       canvas.drawLine(
         Offset(startX, targetY),
-        Offset(startX + dashWidth, targetY),
+        Offset(segEnd, targetY),
         targetPaint,
       );
       startX += dashWidth + dashSpace;
     }
-    // Optional label for the target line
-    _drawText(canvas, Offset(25, targetY - 10), "TARGET", Colors.green, 8);
+    _drawText(
+      canvas,
+      Offset(leftInset + 22, math.max(2.0, targetY - 10)),
+      "TARGET",
+      Colors.green,
+      isNarrow ? 7.5 : 8,
+      maxWidth: size.width,
+    );
 
     List<Offset> points = [];
     for (int i = 0; i < data.length; i++) {
       double val = _normalize(data[i][metricKey]);
-      double x = i * widthStep;
-      double y = size.height - vPadding - (val / maxVal * chartHeight);
+      double x = leftInset + (i * widthStep);
+      double y = baselineY - (val / maxVal * chartHeight);
       points.add(Offset(x, y));
     }
 
-    // 1. Draw the Trend Line
+    // 4. Draw the Trend Line
     final path = Path();
     for (int i = 0; i < points.length; i++) {
-      if (i == 0) path.moveTo(points[i].dx, points[i].dy);
-      else path.lineTo(points[i].dx, points[i].dy);
+      if (i == 0) {
+        path.moveTo(points[i].dx, points[i].dy);
+      } else {
+        path.lineTo(points[i].dx, points[i].dy);
+      }
     }
     canvas.drawPath(
-        path,
-        Paint()
-          ..color = lineColor
-          ..strokeWidth = 2
-          ..style = PaintingStyle.stroke
+      path,
+      Paint()
+        ..color = lineColor
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke,
     );
 
-    // 2. Draw Data Points and the Corrected Labels
+    // 5. Draw Data Points and Labels
+    final double dateFontSize = widthStep < 34 ? 7.0 : (widthStep < 44 ? 8.0 : 9.5);
+    final double valFontSize = widthStep < 36 ? 8.0 : (widthStep < 46 ? 9.0 : 10.0);
+
     for (int i = 0; i < data.length; i++) {
       bool isPlaceholder = data[i]['is_placeholder'] == true;
       double valRaw = _normalize(data[i][metricKey]);
 
-      // Color coding based on target
       Color dotColor = isPlaceholder
           ? Colors.white10
           : (valRaw >= targetVal ? Colors.green : Colors.red);
 
-      canvas.drawCircle(points[i], 4, Paint()..color = dotColor);
+      canvas.drawCircle(points[i], isNarrow ? 3.5 : 4, Paint()..color = dotColor);
 
       // Top Label (Value)
       String valLabel = (isPlaceholder || data[i][metricKey] == null)
           ? "--"
           : data[i][metricKey].toString().toUpperCase();
-      _drawText(canvas, points[i] + const Offset(0, -18), valLabel, dotColor, 10);
+      final double resolvedValFont = (valLabel.length > 5 && widthStep < 45) ? 6.5 : valFontSize;
+      _drawText(
+        canvas,
+        Offset(points[i].dx, math.max(2.0, points[i].dy - 16)),
+        valLabel,
+        dotColor,
+        resolvedValFont,
+        maxWidth: size.width,
+      );
 
-      // --- RESTORED BOTTOM LABEL (DATE + 3 LETTER MONTH) ---
+      // Bottom Label (Date + 3-letter Month)
       DateTime date = DateTime.parse(data[i]['log_date']);
-      // Format: "12 MON" (Day + Short Month)
       String dateLabel = DateFormat('dd MMM').format(date);
 
       _drawText(
-          canvas,
-          Offset(points[i].dx, size.height - 10),
-          dateLabel,
-          Colors.white24,
-          10
+        canvas,
+        Offset(points[i].dx, baselineY + 10),
+        dateLabel,
+        Colors.white38,
+        dateFontSize,
+        maxWidth: size.width,
       );
     }
   }
@@ -2055,20 +2427,41 @@ class MetricLinePainter extends CustomPainter {
     return scores[val.toString().toLowerCase()] ?? 0.0;
   }
 
-  void _drawText(Canvas canvas, Offset offset, String text, Color color, double fontSize) {
+  void _drawText(Canvas canvas, Offset offset, String text, Color color, double fontSize, {double? maxWidth}) {
     final tp = TextPainter(
       text: TextSpan(
-          text: text,
-          style: TextStyle(
-              color: color,
-              fontSize: fontSize,
-              fontWeight: FontWeight.bold,
-              fontFamily: 'monospace'
-          )
+        text: text,
+        style: TextStyle(
+          color: color,
+          fontSize: fontSize,
+          fontWeight: FontWeight.bold,
+          fontFamily: 'monospace',
+        ),
       ),
       textDirection: ui.TextDirection.ltr,
     )..layout();
-    tp.paint(canvas, offset - Offset(tp.width / 2, 0));
+    double dx = offset.dx - (tp.width / 2);
+    if (maxWidth != null) {
+      dx = dx.clamp(2.0, math.max(2.0, maxWidth - tp.width - 2.0));
+    }
+    tp.paint(canvas, Offset(dx, offset.dy));
+  }
+
+  void _drawRightAlignedText(Canvas canvas, Offset rightEdgeOffset, String text, Color color, double fontSize) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: color,
+          fontSize: fontSize,
+          fontWeight: FontWeight.bold,
+          fontFamily: 'monospace',
+        ),
+      ),
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+    final double dx = math.max(0.0, rightEdgeOffset.dx - tp.width);
+    tp.paint(canvas, Offset(dx, rightEdgeOffset.dy));
   }
 
   @override
@@ -2094,18 +2487,19 @@ class ThinkingCloudPainter extends CustomPainter {
     final path = Path();
     final w = size.width;
     final h = size.height;
+    final double rScale = (w / 220.0).clamp(0.6, 1.0);
 
     // Start at the bottom left area
     path.moveTo(w * 0.15, h * 0.75);
 
-    // RESTORED DESIGN: 8-Point Puffy Structure (now stretched)
-    path.arcToPoint(Offset(w * 0.05, h * 0.5), radius: const Radius.circular(20), clockwise: true);
-    path.arcToPoint(Offset(w * 0.15, h * 0.15), radius: const Radius.circular(25), clockwise: true);
-    path.arcToPoint(Offset(w * 0.5, h * 0.05), radius: const Radius.circular(60), clockwise: true); // STRETCHED TOP
-    path.arcToPoint(Offset(w * 0.85, h * 0.15), radius: const Radius.circular(60), clockwise: true); // STRETCHED TOP
-    path.arcToPoint(Offset(w * 0.95, h * 0.5), radius: const Radius.circular(25), clockwise: true);
-    path.arcToPoint(Offset(w * 0.8, h * 0.85), radius: const Radius.circular(25), clockwise: true);
-    path.arcToPoint(Offset(w * 0.4, h * 0.85), radius: const Radius.circular(50), clockwise: true); // STRETCHED BOTTOM
+    // RESTORED DESIGN: 8-Point Puffy Structure (proportionally scaled)
+    path.arcToPoint(Offset(w * 0.05, h * 0.5), radius: Radius.circular(20 * rScale), clockwise: true);
+    path.arcToPoint(Offset(w * 0.15, h * 0.15), radius: Radius.circular(25 * rScale), clockwise: true);
+    path.arcToPoint(Offset(w * 0.5, h * 0.05), radius: Radius.circular(60 * rScale), clockwise: true); // STRETCHED TOP
+    path.arcToPoint(Offset(w * 0.85, h * 0.15), radius: Radius.circular(60 * rScale), clockwise: true); // STRETCHED TOP
+    path.arcToPoint(Offset(w * 0.95, h * 0.5), radius: Radius.circular(25 * rScale), clockwise: true);
+    path.arcToPoint(Offset(w * 0.8, h * 0.85), radius: Radius.circular(25 * rScale), clockwise: true);
+    path.arcToPoint(Offset(w * 0.4, h * 0.85), radius: Radius.circular(50 * rScale), clockwise: true); // STRETCHED BOTTOM
 
     // THE SHARP TAIL (Protruding outside)
     path.lineTo(w * 0.1, h * 1.0);

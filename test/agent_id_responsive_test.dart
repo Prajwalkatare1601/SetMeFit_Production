@@ -76,12 +76,10 @@ void main() {
     WidgetTester tester,
     double screenWidth, {
     required String goal,
-    required double fontScale,
   }) {
     expect(tester.takeException(), isNull);
 
-    final headingFinder = find.text("AGENT'S ID (PRIVATE TO YOU)");
-    expect(headingFinder, findsOneWidget);
+    expect(find.text("AGENT'S ID (PRIVATE TO YOU)"), findsOneWidget);
 
     for (final expectedText in [
       'ISHIKA VERMA',
@@ -107,49 +105,62 @@ void main() {
       expect(rect.right, lessThanOrEqualTo(screenWidth + 0.01), reason: '"$expectedText" clipped right at ${screenWidth}px');
     }
 
-    // Verify HEALTH SCORE heading is positioned cleanly above the medal and never overlaps it.
+    final avatarNameRect = tester.getRect(find.text('ISHIKA VERMA'));
     final scoreHeadingRect = tester.getRect(find.text('HEALTH SCORE'));
     final medalRect = tester.getRect(find.byIcon(Icons.workspace_premium));
     final scoreNumRect = tester.getRect(find.text('650'));
-    expect(
-      scoreHeadingRect.bottom,
-      lessThanOrEqualTo(medalRect.top + 0.01),
-      reason: 'HEALTH SCORE heading overlaps medal at ${screenWidth}px',
-    );
-    expect(scoreHeadingRect.overlaps(medalRect), isFalse);
-    expect(scoreHeadingRect.overlaps(scoreNumRect), isFalse);
 
-    // Verify BMI, Goal, and Health Score stay aligned and non-overlapping.
+    final ageLabelRect = tester.getRect(find.text('Age'));
+    final genderLabelRect = tester.getRect(find.text('Gender'));
+    final heightLabelRect = tester.getRect(find.text('Height'));
+    final weightLabelRect = tester.getRect(find.text('Weight'));
     final bmiLabelRect = tester.getRect(find.text('BMI'));
     final goalLabelRect = tester.getRect(find.text('Goal'));
-    final bmiRect = tester.getRect(find.text('20.5'));
-    final goalRect = tester.getRect(find.text(goal));
 
-    expect(
-      (bmiLabelRect.top - goalLabelRect.top).abs(),
-      lessThanOrEqualTo(1.0),
-      reason: 'BMI and Goal labels should share vertical alignment at ${screenWidth}px',
-    );
-    expect(bmiRect.overlaps(goalRect), isFalse, reason: 'BMI and Goal overlapped at ${screenWidth}px');
-    expect(bmiRect.overlaps(scoreHeadingRect), isFalse);
-    expect(goalRect.overlaps(scoreHeadingRect), isFalse);
-    expect(goalRect.overlaps(medalRect), isFalse);
+    final ageValRect = tester.getRect(find.text('26'));
+    final genderValRect = tester.getRect(find.text('Female'));
+    final heightValRect = tester.getRect(find.text('168 cm'));
+    final weightValRect = tester.getRect(find.text('58 Kg'));
+    final bmiValRect = tester.getRect(find.text('20.5'));
+    final goalValRect = tester.getRect(find.text(goal));
 
-    // Verify Goal receives ample horizontal space for "Not Selected" without unnecessary wrapping
-    // (avoiding raw line-height checks in Ahem test font where glyphs are 1em wide squares).
-    if (fontScale == 1.0 && goal == 'Not Selected') {
-      final goalBoxWidth = screenWidth - 48 - (screenWidth < 383 ? 32 : 40);
-      expect(goalBoxWidth, greaterThanOrEqualTo(240.0));
-      expect(
-        goalRect.center.dx,
-        greaterThan(bmiRect.right),
-        reason: 'Goal should be positioned cleanly to the right of BMI at ${screenWidth}px',
-      );
-    }
+    // Top section: Avatar on left, Health Score heading above medal on right.
+    expect(scoreHeadingRect.center.dx, greaterThan(avatarNameRect.center.dx));
+    expect(medalRect.center.dx, greaterThan(avatarNameRect.center.dx));
+    expect(scoreHeadingRect.bottom, lessThanOrEqualTo(medalRect.top + 0.01));
+    expect(scoreHeadingRect.overlaps(medalRect), isFalse);
+    expect(scoreHeadingRect.overlaps(scoreNumRect), isFalse);
+    expect(avatarNameRect.overlaps(scoreHeadingRect), isFalse);
+    expect(avatarNameRect.overlaps(medalRect), isFalse);
+
+    // Health Score stays strictly above Gender.
+    expect(medalRect.bottom, lessThanOrEqualTo(genderLabelRect.top));
+
+    // Two-column pairing: Age|Gender, Height|Weight, BMI|Goal.
+    expect((ageLabelRect.top - genderLabelRect.top).abs(), lessThanOrEqualTo(1.0));
+    expect((heightLabelRect.top - weightLabelRect.top).abs(), lessThanOrEqualTo(1.0));
+    expect((bmiLabelRect.top - goalLabelRect.top).abs(), lessThanOrEqualTo(1.0));
+
+    // Left column vertical order: Age -> Height -> BMI.
+    expect(ageValRect.bottom, lessThan(heightLabelRect.top));
+    expect(heightValRect.bottom, lessThan(bmiLabelRect.top));
+    expect((ageLabelRect.center.dx - heightLabelRect.center.dx).abs(), lessThanOrEqualTo(1.5));
+    expect((heightLabelRect.center.dx - bmiLabelRect.center.dx).abs(), lessThanOrEqualTo(1.5));
+
+    // Right column vertical order: Gender -> Weight -> Goal.
+    expect(genderValRect.bottom, lessThan(weightLabelRect.top));
+    expect(weightValRect.bottom, lessThan(goalLabelRect.top));
+    expect((genderLabelRect.center.dx - weightLabelRect.center.dx).abs(), lessThanOrEqualTo(1.5));
+    expect((weightLabelRect.center.dx - goalLabelRect.center.dx).abs(), lessThanOrEqualTo(1.5));
+
+    // No horizontal overlap between columns.
+    expect(ageValRect.overlaps(genderValRect), isFalse);
+    expect(heightValRect.overlaps(weightValRect), isFalse);
+    expect(bmiValRect.overlaps(goalValRect), isFalse);
   }
 
   for (final width in [320.0, 360.0, 390.0, 412.0, 440.0]) {
-    testWidgets('Agent ID card renders without overflow at ${width.toInt()}px normal font scale (1.0x)', (tester) async {
+    testWidgets('Agent ID card 2-column layout renders cleanly at ${width.toInt()}px normal font scale (1.0x)', (tester) async {
       await pumpProfileAtViewport(
         tester,
         logicalWidth: width,
@@ -159,20 +170,35 @@ void main() {
       );
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -250));
       await tester.pump();
-      verifyAgentIdLayout(tester, width, goal: 'Not Selected', fontScale: 1.0);
+      verifyAgentIdLayout(tester, width, goal: 'Not Selected');
     });
 
-    testWidgets('Agent ID card renders without overflow at ${width.toInt()}px increased font scale (1.4x)', (tester) async {
+    testWidgets('Agent ID card 2-column layout renders cleanly at ${width.toInt()}px increased font scale (1.4x)', (tester) async {
       await pumpProfileAtViewport(
         tester,
         logicalWidth: width,
         logicalHeight: 900,
         fontScale: 1.4,
-        goal: 'Not Selected',
+        goal: 'Maintain Weight',
       );
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -250));
       await tester.pump();
-      verifyAgentIdLayout(tester, width, goal: 'Not Selected', fontScale: 1.4);
+      verifyAgentIdLayout(tester, width, goal: 'Maintain Weight');
     });
   }
+
+  testWidgets('Agent ID card accommodates Gain Weight and Lose Weight cleanly at 360px', (tester) async {
+    for (final goal in ['Gain Weight', 'Lose Weight']) {
+      await pumpProfileAtViewport(
+        tester,
+        logicalWidth: 360,
+        logicalHeight: 900,
+        fontScale: 1.0,
+        goal: goal,
+      );
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -250));
+      await tester.pump();
+      verifyAgentIdLayout(tester, 360, goal: goal);
+    }
+  });
 }
