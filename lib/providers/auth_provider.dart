@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import '../services/biometric_auth_service.dart';
 
 final supabaseProvider = Provider<SupabaseClient>((ref) => Supabase.instance.client);
 
@@ -31,6 +32,7 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final response = await supabase.auth.signUp(email: email, password: password);
       if (response.user != null) {
+        await BiometricAuthService.instance.onUserAuthenticated(response.user!.id);
         state = AuthState(loading: false);
         return true;
       } else {
@@ -54,6 +56,7 @@ class AuthController extends StateNotifier<AuthState> {
       );
 
       if (response.user != null) {
+        await BiometricAuthService.instance.onUserAuthenticated(response.user!.id);
         state = AuthState(loading: false);
         return true;
       } else {
@@ -95,6 +98,8 @@ class AuthController extends StateNotifier<AuthState> {
         accessToken: googleAuth.accessToken,
       );
       if (response.session != null) {
+        await BiometricAuthService.instance
+            .onUserAuthenticated(response.session!.user.id);
         state = AuthState(loading: false);
         return true;
       } else {
@@ -215,6 +220,8 @@ class AuthController extends StateNotifier<AuthState> {
       );
 
       if (response.session != null) {
+        await BiometricAuthService.instance
+            .onUserAuthenticated(response.session!.user.id);
         state = AuthState(loading: false);
         return true;
       } else {

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:animate_do/animate_do.dart';
 import '../providers/auth_provider.dart';
 import '../providers/profile_provider.dart';
+import '../services/biometric_auth_service.dart';
 import 'login_page.dart';
 import '../main_page.dart';
 import '../services/health_service.dart';
@@ -129,6 +130,7 @@ class _SignUpPageState extends ConsumerState<SignUpPage> {
 
       final user = res.user;
       if (user != null) {
+        await ref.read(biometricAuthServiceProvider).onUserAuthenticated(user.id);
         // REMOVED: manual Supabase.instance.client.from('profiles').upsert(...)
 
         // Now HealthService is the only place where the profile is inserted

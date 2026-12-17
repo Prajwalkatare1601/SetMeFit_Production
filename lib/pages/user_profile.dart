@@ -5,7 +5,9 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:ui';
 import '../login/login_page.dart';
+import '../providers/health_score_engine.dart';
 import '../providers/profile_provider.dart';
+import '../services/biometric_auth_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
@@ -140,9 +142,15 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
 
   bool _showRocketOverlay = false;
 
+  BiometricAvailability _biometricAvailability =
+      BiometricAvailability.unavailable;
+  bool _biometricEnabled = false;
+  bool _biometricBusy = false;
+
   @override
   void initState() {
     super.initState();
+    _loadBiometricStatus();
     _rocketController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3000),
@@ -752,10 +760,16 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
                   _showAvatarSelector();
                 }),
                 const Divider(color: Colors.white10, height: 20),
+                _buildMenuItem(Icons.security, "SECURITY & PRIVACY", null, () {
+                  Navigator.pop(context);
+                  _showSecurityPrivacyDialog();
+                }),
+                const Divider(color: Colors.white10, height: 20),
                 _buildMenuItem(Icons.logout, "LOGOUT", Colors.red, () async {
                   Navigator.pop(context);
 
                   try {
+                    await ref.read(biometricAuthServiceProvider).onUserLogout();
                     await Supabase.instance.client.auth.signOut();
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
@@ -1395,8 +1409,199 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
     return ListTile(dense: true, leading: Icon(icon, color: color, size: 20), title: Text(label, style: const TextStyle(color: Colors.white, fontSize: 11)), onTap: onTap);
   }
 
+  Future<void> _loadBiometricStatus() async {
+    final service = ref.read(biometricAuthServiceProvider);
+    final availability = await service.checkBiometricAvailability();
+    final enabled = await service.isEnabledForCurrentUser();
+    if (!mounted) return;
+    setState(() {
+      _biometricAvailability = availability;
+      _biometricEnabled = enabled;
+    });
+  }
+
+  Future<void> _toggleFingerprintAuth(
+    bool enable, {
+    StateSetter? dialogSetState,
+  }) async {
+    if (_biometricBusy) return;
+    final service = ref.read(biometricAuthServiceProvider);
+
+    void updateBusy(bool busy) {
+      if (mounted) setState(() => _biometricBusy = busy);
+      dialogSetState?.call(() {});
+    }
+
+    updateBusy(true);
+    try {
+      if (!enable) {
+        await service.disableForCurrentUser();
+        final availability = await service.checkBiometricAvailability();
+        if (!mounted) return;
+        setState(() {
+          _biometricEnabled = false;
+          _biometricAvailability = availability;
+        });
+        dialogSetState?.call(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Fingerprint authentication disabled."),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
+      final outcome = await service.enableForCurrentUser();
+      final availability = await service.checkBiometricAvailability();
+      if (!mounted) return;
+
+      setState(() {
+        _biometricAvailability = availability;
+        _biometricEnabled = outcome.isSuccess;
+      });
+      dialogSetState?.call(() {});
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            outcome.isSuccess
+                ? "Fingerprint authentication enabled."
+                : outcome.message,
+            style: TextStyle(
+              color: outcome.isSuccess ? Colors.black : Colors.white,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          backgroundColor:
+              outcome.isSuccess ? Colors.cyanAccent : Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      updateBusy(false);
+    }
+  }
+
+  void _showSecurityPrivacyDialog() {
+    _loadBiometricStatus();
+    _showNeonDialog(
+      title: "SECURITY & PRIVACY",
+      width: 420,
+      content: StatefulBuilder(
+        builder: (context, setDialogState) {
+          return _buildSecurityPrivacyCard(dialogSetState: setDialogState);
+        },
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text("CLOSE"),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSecurityPrivacySection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildHeaderRow("SECURITY & PRIVACY", Icons.shield_outlined, null),
+        const SizedBox(height: 12),
+        _buildSecurityPrivacyCard(),
+      ],
+    );
+  }
+
+  Widget _buildSecurityPrivacyCard({StateSetter? dialogSetState}) {
+    final service = ref.read(biometricAuthServiceProvider);
+    final statusText = service.availabilityDescription(_biometricAvailability);
+    final isAvailable =
+        _biometricAvailability == BiometricAvailability.available;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.03),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: Colors.cyanAccent.withOpacity(0.25),
+          width: 1.2,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.cyanAccent.withOpacity(0.1),
+              border: Border.all(color: Colors.cyanAccent.withOpacity(0.35)),
+            ),
+            child: const Icon(
+              Icons.fingerprint,
+              color: Colors.cyanAccent,
+              size: 24,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  "Fingerprint Authentication",
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  statusText,
+                  style: TextStyle(
+                    color: isAvailable ? Colors.greenAccent : Colors.amberAccent,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _biometricBusy
+              ? const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.cyanAccent,
+                  ),
+                )
+              : Switch(
+                  value: _biometricEnabled,
+                  activeThumbColor: Colors.cyanAccent,
+                  onChanged: (val) => _toggleFingerprintAuth(
+                    val,
+                    dialogSetState: dialogSetState,
+                  ),
+                ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<String?>>(authUserIdProvider, (_, next) {
+      if (!next.isLoading) {
+        _loadBiometricStatus();
+      }
+    });
     final profileAsync = ref.watch(userProfileProvider);
     final profile = profileAsync.valueOrNull;
     final displayNickname = _resolveDisplayNickname(profile);
@@ -1419,6 +1624,8 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
                         _buildGlassPanel(userBio),
                         const SizedBox(height: 35),
                         _buildAgentIdSection(profile),
+                        const SizedBox(height: 35),
+                        _buildSecurityPrivacySection(),
                         const SizedBox(height: 35),
                         _buildHeaderRow("ACTIVE_PROTOCOLS", Icons.hub, _manageAchievements),
                         _buildAchievementRow(),
