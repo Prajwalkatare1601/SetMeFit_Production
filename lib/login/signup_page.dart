@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:animate_do/animate_do.dart';
 import '../providers/auth_provider.dart';
+import '../providers/profile_provider.dart';
+import '../services/biometric_auth_service.dart';
 import 'login_page.dart';
 import '../main_page.dart';
 import '../services/health_service.dart';
@@ -96,6 +98,7 @@ class _SignUpPageState extends ConsumerState<SignUpPage> {
       if (user != null) {
         try {
           await HealthService().syncHealthData(user.id, widget.preLoginData);
+          ref.invalidate(userProfileProvider);
           if (mounted) {
             Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => MainPage()), (route) => false);
           }
@@ -127,11 +130,13 @@ class _SignUpPageState extends ConsumerState<SignUpPage> {
 
       final user = res.user;
       if (user != null) {
+        await ref.read(biometricAuthServiceProvider).onUserAuthenticated(user.id);
         // REMOVED: manual Supabase.instance.client.from('profiles').upsert(...)
 
         // Now HealthService is the only place where the profile is inserted
         if (widget.preLoginData.isNotEmpty) {
           await HealthService().syncHealthData(user.id, widget.preLoginData);
+          ref.invalidate(userProfileProvider);
         }
 
         if (mounted) {
@@ -155,6 +160,7 @@ class _SignUpPageState extends ConsumerState<SignUpPage> {
       if (user != null) {
         try {
           await HealthService().syncHealthData(user.id, widget.preLoginData);
+          ref.invalidate(userProfileProvider);
         } catch (e) {
           debugPrint("Google Sync Error: $e");
         }

@@ -5,6 +5,7 @@ import 'package:animate_do/animate_do.dart';
 import '../main_page.dart';
 import 'signup_page.dart';
 import '../providers/auth_provider.dart';
+import '../services/biometric_auth_service.dart';
 import 'onboarding_ques.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -15,10 +16,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class LoginPage extends ConsumerStatefulWidget {
   // Login doesn't need to carry the array, so it is optional
   final Map<String, dynamic>? preLoginData;
+  final bool promptBiometricOnLoad;
 
   const LoginPage({
     super.key,
     this.preLoginData,
+    this.promptBiometricOnLoad = false,
   });
 
   @override
@@ -50,6 +53,56 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   int _resendCountdown = 30;
   Timer? _resendTimer;
   bool _canResend = false;
+  bool _biometricAuthenticating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.promptBiometricOnLoad) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _signInWithFingerprint(autoTriggered: true);
+        }
+      });
+    }
+  }
+
+  Future<void> _signInWithFingerprint({bool autoTriggered = false}) async {
+    if (_biometricAuthenticating) return;
+    setState(() => _biometricAuthenticating = true);
+
+    try {
+      final result = await ref
+          .read(biometricAuthServiceProvider)
+          .unlockExistingSession();
+      if (!mounted) return;
+
+      if (result.unlocked) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const MainPage()),
+          (route) => false,
+        );
+        return;
+      }
+
+      final displayMessage = (autoTriggered &&
+              result.status == BiometricAuthStatus.canceled)
+          ? "Fingerprint unlock canceled. Tap Login with Fingerprint or sign in below."
+          : result.message;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(displayMessage),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _biometricAuthenticating = false);
+      }
+    }
+  }
 
   void _signInWithEmail() async {
     final auth = ref.read(authControllerProvider.notifier);
@@ -149,6 +202,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         phone: fullPhone,
       );
       if (res.user != null && mounted) {
+        await ref.read(biometricAuthServiceProvider).onUserAuthenticated(res.user!.id);
+        if (!mounted) return;
         Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => MainPage()));
       }
     } catch (e) {
@@ -325,7 +380,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ] else ...[
                           _buildPhoneInput(),
                         ],
-                        const SizedBox(height: 30),
+                        const SizedBox(height: 20),
+                        _buildFingerprintLoginOption(state.loading),
+                        const SizedBox(height: 24),
                         const Text("Or continue with",
                             style: TextStyle(color: Colors.grey)),
                         const SizedBox(height: 20),
@@ -477,6 +534,69 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     );
   }
 
+  Widget _buildFingerprintLoginOption(bool authBusy) {
+    final disabled = authBusy || _biometricAuthenticating;
+    return Center(
+      child: InkWell(
+        onTap: disabled ? null : () => _signInWithFingerprint(),
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.blue.shade50,
+                  border: Border.all(
+                    color: Colors.blue.shade800.withOpacity(0.35),
+                    width: 1.5,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.blue.shade200.withOpacity(0.35),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: _biometricAuthenticating
+                    ? Center(
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: Colors.blue.shade800,
+                          ),
+                        ),
+                      )
+                    : Icon(
+                        Icons.fingerprint,
+                        size: 34,
+                        color: Colors.blue.shade800,
+                      ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                "Login with Fingerprint",
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.blue.shade800,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildGoogleButton(VoidCallback? onPressed) {
     return SizedBox(
       width: double.infinity,
@@ -491,6 +611,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         icon: Image.network(
           "https://upload.wikimedia.org/wikipedia/commons/4/4a/Logo_2013_Google.png",
           height: 20,
+          errorBuilder: (_, __, ___) =>
+              const Icon(Icons.g_mobiledata, size: 24, color: Colors.blue),
         ),
         label: const Text(
           "Sign in with Google",

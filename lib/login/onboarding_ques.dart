@@ -160,9 +160,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> with TickerProviderStat
   // === ORIGINAL PROCEED FUNCTION - MODIFIED FOR DATA TYPES ===
   void _proceedToQuestionnaire() {
     final onboardingData = {
-      'first_name': _firstNameController.text,
-      'last_name': _lastNameController.text,
-      'nickname': _nicknameController.text,
+      'first_name': _firstNameController.text.trim(),
+      'last_name': _lastNameController.text.trim(),
+      'nickname': _nicknameController.text.trim(),
       'height': _height.toInt(), // Integer
       'weight': _weight.toInt(), // Integer
       'bmi': double.parse(_bmi.toStringAsFixed(1)), // 1 decimal point

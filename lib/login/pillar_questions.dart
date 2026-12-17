@@ -1,5 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:setmefit/services/health_field_mapper.dart';
+import 'package:setmefit/services/health_scoring_service.dart';
 import 'package:video_player/video_player.dart';
 import 'onboarding_ques.dart';
 import 'signup_page.dart';
@@ -287,47 +289,9 @@ class _MovementPageState extends State<MovementPage>
       'tongue_cracks': tongueCracks,
       'tongue_shape': tongueShape,
     };
-    // --- 2. Health Score Engine  ---
-    // --- 2. Health Score Engine (Positive Skewing) ---
-    // Start with Baseline Score: 250 (Total will sum to 1000)
-    double score = 250;
-
-    // PILLAR 1: ACTIVITY (Max: 225)
-    // Cases: 225, 150, 75, 25
-    if (r['walking_steps'] >= 10000 || r['jogging_mins'] >= 60 || r['running_mins'] >= 30 || r['gym_mins'] >= 120 || r['yoga_mins'] >= 90 || r['total_sports_mins'] >= 120) score += 225;
-    else if (r['walking_steps'] >= 7000 || r['jogging_mins'] >= 30 || r['running_mins'] >= 15 || r['gym_mins'] >= 60 || r['yoga_mins'] >= 45 || r['total_sports_mins'] >= 60) score += 150;
-    else if (r['walking_steps'] >= 4000 || r['jogging_mins'] >= 15 || r['running_mins'] >= 10 || r['gym_mins'] >= 30 || r['yoga_mins'] >= 20 || r['total_sports_mins'] >= 30) score += 75;
-    else score += 25;
-
-    // PILLAR 2: VITALS (Max: 150)
-    // Cases: 150, 100, 50, 20
-    if ((r['systolic'] ?? 120) <= 120 || (r['sugar_fasting'] ?? 90) <= 100 || r['thyroid_status'] == 'No' || r['cholesterol_status'] == 'No' || r['pcod_status'] == 'No' || r['gastric_status'] == 'No' || (r['heart_rate'] ?? 72) <= 75 || (r['hemoglobin'] ?? 14) >= 13) score += 150;
-    else if ((r['systolic'] ?? 120) <= 135 || (r['sugar_fasting'] ?? 90) <= 120 || r['thyroid_status'] == 'Controlled' || r['cholesterol_status'] == 'Borderline' || (r['heart_rate'] ?? 72) <= 85) score += 100;
-    else if ((r['systolic'] ?? 120) <= 145 || (r['sugar_fasting'] ?? 90) <= 140 || (r['heart_rate'] ?? 72) <= 100) score += 50;
-    else score += 20;
-
-    // PILLAR 3: DIET (Max: 150)
-    // Cases: 150, 100, 60, 20
-    if (r['food_quality'] == 'Excellent' || r['alcohol_habit'] == 'No' || r['smoking_habit'] == 'No' || r['eating_schedule'] == 'Regular' || r['fasting_habit'] == 'Regularly') score += 150;
-    else if (r['food_quality'] == 'Good' || r['alcohol_habit'] == 'Occasionally' || r['eating_schedule'] == 'Mostly Regular') score += 100;
-    else if (r['food_quality'] == 'Average' || r['smoking_habit'] == 'Occasionally' || r['fasting_habit'] == 'Occasionally') score += 60;
-    else score += 20;
-
-    // PILLAR 4: WELLBEING (Max: 112.5)
-    // Cases: 112.5, 75, 40, 15
-    if (r['stress_level_percent'] <= 20 || r['sleep_hours'] >= 8 || r['energy_level'] == 'High' || r['mood_level'] == 'Very positive' || r['hobby_frequency'] == 'Daily') score += 112.5;
-    else if (r['stress_level_percent'] <= 50 || r['sleep_hours'] >= 7 || r['energy_level'] == 'Moderate' || r['mood_level'] == 'Good' || r['hobby_frequency'] == 'Often') score += 75;
-    else if (r['stress_level_percent'] <= 75 || r['sleep_hours'] >= 6 || r['mood_level'] == 'Neutral' || r['hobby_frequency'] == 'Sometimes') score += 40;
-    else score += 15;
-
-    // PILLAR 5: TONGUE (Max: 112.5)
-    // Cases: 112.5, 75, 40, 15
-    if (r['tongue_color'] == 'Pink' || r['tongue_coating'] == 'None' || r['tongue_cracks'] == 'None' || r['tongue_shape'] == 'Normal' || r['tongue_moisture'] == 'Normal') score += 112.5;
-    else if (r['tongue_color'] == 'Light Pink' || r['tongue_coating'] == 'Thin white' || r['tongue_moisture'] == 'Slightly dry') score += 75;
-    else if (r['tongue_color'] == 'Red' || r['tongue_coating'] == 'Yellow' || r['tongue_cracks'] == 'Small' || r['tongue_shape'] == 'Slightly Swollen') score += 40;
-    else score += 15;
-
-    r['health_score'] = score.round();
+    final normalized = HealthFieldMapper.fromOnboardingResponses(r);
+    final breakdown = HealthScoringService.evaluate(normalized);
+    r['health_score'] = breakdown.finalScore?.round() ?? 250;
     return r;
   }
 

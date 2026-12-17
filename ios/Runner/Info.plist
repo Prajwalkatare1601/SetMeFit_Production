@@ -49,5 +49,7 @@
 	<string>SetMeFit reads your step count data from Apple Health to display and synchronize your daily activity progress.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>SetMeFit writes manually logged step counts to Apple Health so your activity records stay in sync.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>SetMeFit uses Face ID and Touch ID to securely unlock your authenticated fitness session.</string>
 </dict>
 </plist>
