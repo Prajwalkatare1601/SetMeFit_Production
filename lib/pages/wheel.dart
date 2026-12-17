@@ -1,6 +1,13 @@
-import 'dart:math';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+/// A reference-image based health wheel.
+///
+/// Add the target wheel artwork to:
+///   assets/images/health_wheel.png
+///
+/// The artwork supplies the five photographic sectors and their labels.
+/// This widget masks/rebuilds the center so the score and delta stay dynamic.
 class WheelWithCenter extends StatefulWidget {
   final double diameter;
   final List<String> labels;
@@ -13,7 +20,7 @@ class WheelWithCenter extends StatefulWidget {
   final ValueChanged<int> onSliceTap;
 
   const WheelWithCenter({
-    Key? key,
+    super.key,
     required this.diameter,
     required this.labels,
     required this.icons,
@@ -23,192 +30,310 @@ class WheelWithCenter extends StatefulWidget {
     this.maxScore = 1000,
     this.selectedIndex = -1,
     required this.onSliceTap,
-  }) : super(key: key);
+  });
 
   @override
   State<WheelWithCenter> createState() => _WheelWithCenterState();
 }
 
-class _WheelWithCenterState extends State<WheelWithCenter> with SingleTickerProviderStateMixin {
-  final GlobalKey _key = GlobalKey();
-  static const Color kGreen = Color(0xFF2BB673);
-  final double gapDegrees = 0.6;
+class _WheelWithCenterState extends State<WheelWithCenter>
+    with SingleTickerProviderStateMixin {
+  static const Color _neonGreen = Color(0xFF5CFF36);
+  static const String _artwork = 'assets/images/health_wheel.png';
 
-  late final AnimationController _ctrl;
-  late Animation<double> _anim;
-
-  late final List<List<Color>> _sliceGradients = [
-    [const Color(0xFFBBA7F2), const Color(0xFF9F7ED9)],
-    [const Color(0xFFF8CC62), const Color(0xFFF4B63E)],
-    [const Color(0xFF71E1D8), const Color(0xFF5DE0C9)],
-    [const Color(0xFF8DE6DF), const Color(0xFF71C8C3)],
-    [const Color(0xFF7ACAF0), const Color(0xFF58B4DA)],
-  ];
+  final GlobalKey _wheelKey = GlobalKey();
+  late final AnimationController _scoreController;
+  late Animation<double> _scoreAnimation;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
-    _anim = Tween<double>(begin: 0.0, end: _toPercent(widget.visibleScore)).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic));
-    _ctrl.forward();
-  }
-
-  double _toPercent(double value) {
-    final min = widget.minScore;
-    final max = widget.maxScore;
-    if (max <= min) return 0.0;
-    return ((value - min) / (max - min)).clamp(0.0, 1.0);
+    _scoreController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+    );
+    _scoreAnimation = Tween<double>(begin: 0, end: widget.visibleScore).animate(
+      CurvedAnimation(parent: _scoreController, curve: Curves.easeOutCubic),
+    );
+    _scoreController.forward();
   }
 
   @override
   void didUpdateWidget(covariant WheelWithCenter oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.visibleScore != widget.visibleScore) {
-      final newT = _toPercent(widget.visibleScore);
-      _anim = Tween<double>(begin: _anim.value, end: newT).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic));
-      _ctrl..reset()..forward();
+      _scoreAnimation =
+          Tween<double>(
+            begin: _scoreAnimation.value,
+            end: widget.visibleScore,
+          ).animate(
+            CurvedAnimation(
+              parent: _scoreController,
+              curve: Curves.easeOutCubic,
+            ),
+          );
+      _scoreController
+        ..reset()
+        ..forward();
     }
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _scoreController.dispose();
     super.dispose();
   }
 
-  String _ratingText(double p) {
-    if (p < 0.33) return 'Poor';
-    if (p < 0.66) return 'Good';
-    return 'Excellent';
+  double _scorePercent(double score) {
+    if (widget.maxScore <= widget.minScore) return 0;
+    return (((score - widget.minScore) / (widget.maxScore - widget.minScore))
+            .clamp(0.0, 1.0))
+        .toDouble();
   }
 
-  Color _ratingColor(double p) {
-    if (p < 0.33) return Colors.red;
-    if (p < 0.66) return Colors.orange;
-    return Colors.green;
+  String _rating(double percent) {
+    if (percent < 0.33) return 'Needs care';
+    if (percent < 0.66) return 'Fair';
+    return 'Good';
+  }
+
+  int _indexForSector(String sectorName) {
+    final lower = sectorName.toLowerCase();
+    return widget.labels.indexWhere((label) {
+      final l = label.toLowerCase();
+      if (lower == 'well-being') {
+        return l.contains('well') && l.contains('being');
+      }
+      if (lower == 'activity') {
+        return l.contains('activit');
+      }
+      return l.contains(lower);
+    });
+  }
+
+  /// Hit testing uses the petal paths so taps follow each sector shape
+  /// instead of a circular hit zone.
+  int _hitTest(Offset local, Size size) {
+    final x = local.dx / size.width;
+    final y = local.dy / size.height;
+    final centerDistance = math.sqrt(
+      math.pow(x - 0.5, 2) + math.pow(y - 0.5, 2),
+    );
+
+    // Keep the center score badge from activating a petal.
+    if (centerDistance < 0.205) return -1;
+
+    const sectorNames = ['tongue', 'activity', 'medical', 'diet', 'well-being'];
+    final painter = _PetalHighlightPainter(
+      labels: widget.labels,
+      selectedIndex: -1,
+    );
+
+    for (var sector = 0; sector < sectorNames.length; sector++) {
+      final index = _indexForSector(sectorNames[sector]);
+      if (index >= 0 && painter._sectorPath(size, sector).contains(local)) {
+        return index;
+      }
+    }
+    return -1;
+  }
+
+  void _handleTap(TapDownDetails details) {
+    final box = _wheelKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final local = box.globalToLocal(details.globalPosition);
+    final index = _hitTest(local, box.size);
+    if (index >= 0 && index < widget.labels.length) {
+      widget.onSliceTap(index);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final size = widget.diameter;
-    final outerR = size / 2;
-    final innerR = outerR * 0.52;
-    final sliceCount = widget.labels.length;
+    final centerDiameter = size * 0.405;
+    final percent = _scorePercent(widget.visibleScore);
+    final scoreFont = (size * 0.105).clamp(25.0, 58.0).toDouble();
+    final deltaFont = (size * 0.045).clamp(11.0, 21.0).toDouble();
+    final labelFont = (size * 0.048).clamp(12.0, 25.0).toDouble();
 
-    // Adjusted font scaling for smaller diameters
-    final scoreFont = (innerR * 0.55).clamp(24.0, 80.0);
-    final deltaFont = (innerR * 0.18).clamp(10.0, 16.0);
-    final ratingFont = (innerR * 0.22).clamp(11.0, 24.0);
-
-    return GestureDetector(
-      key: _key,
-      onTapDown: _onTapDown,
-      child: SizedBox(
-        width: size,
-        height: size,
+    return SizedBox(
+      width: size,
+      height: size,
+      child: GestureDetector(
+        key: _wheelKey,
+        behavior: HitTestBehavior.opaque,
+        onTapDown: _handleTap,
         child: Stack(
           alignment: Alignment.center,
           children: [
-            CustomPaint(
-              size: Size(size, size),
-              painter: _WheelPainter(
-                sliceCount: sliceCount,
-                gapDeg: gapDegrees,
-                innerRadius: innerR,
-                selectedIndex: widget.selectedIndex,
-                gradients: _sliceGradients,
-                rimColor: const Color(0xFF0B0B0B),
-                centerBorderColor: Colors.black.withOpacity(0.06),
-              ),
-            ),
-
-            // Labels & Icons
-            ...List.generate(sliceCount, (i) {
-              final sweep = 2 * pi / sliceCount;
-              final start = -pi / 2 + sweep * i;
-              final bis = start + sweep / 2;
-              // Slightly adjusted placement to avoid crowding the edge
-              final placeR = innerR + (outerR - innerR) * 0.58;
-              final cx = size / 2 + cos(bis) * placeR;
-              final cy = size / 2 + sin(bis) * placeR;
-              final selected = i == widget.selectedIndex;
-
-              return Positioned(
-                left: cx - 35, // Narrower hitbox
-                top: cy - 28,
-                width: 70,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      padding: EdgeInsets.all(selected ? 8 : 6),
-                      decoration: BoxDecoration(
-                        color: selected ? Colors.white : Colors.white.withOpacity(0.06),
-                        shape: BoxShape.circle,
-                        boxShadow: selected ? [BoxShadow(color: Colors.black12, blurRadius: 4, offset: const Offset(0, 2))] : null,
-                      ),
-                      child: Icon(widget.icons[i], size: selected ? 18 : 14, color: selected ? Colors.black : Colors.white),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      widget.labels[i],
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: selected ? Colors.white : Colors.white70,
-                        fontWeight: FontWeight.w700,
-                        fontSize: selected ? 10 : 9,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-
-            // Semicircle gauge
-            Positioned(
-              left: size / 2 - innerR,
-              top: size / 2 - innerR * 1.15,
-              width: innerR * 2,
-              height: innerR * 1.06,
-              child: AnimatedBuilder(
-                animation: _anim,
-                builder: (context, _) {
-                  final p = _anim.value.clamp(0.0, 1.0);
-                  return CustomPaint(
-                      size: Size(innerR * 2, innerR * 1.06),
-                      painter: _SemiGaugePainter(percent: p, minScore: widget.minScore, maxScore: widget.maxScore)
-                  );
+            // Exact sector layout comes from the provided reference artwork.
+            ClipOval(
+              child: Image.asset(
+                _artwork,
+                width: size,
+                height: size,
+                fit: BoxFit.contain,
+                errorBuilder: (context, error, stackTrace) {
+                  return _missingArtwork(size);
                 },
               ),
             ),
 
-            // Center circle (White area)
-            Container(
-              width: innerR * 1.76,
-              height: innerR * 1.76,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-                boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 6, offset: const Offset(0, 4))],
-                border: Border.all(color: Colors.black.withOpacity(0.04), width: 1.2),
+            // Selection accent on top of the selected sector.
+            if (widget.selectedIndex >= 0)
+              IgnorePointer(
+                child: CustomPaint(
+                  size: Size(size, size),
+                  painter: _PetalHighlightPainter(
+                    labels: widget.labels,
+                    selectedIndex: widget.selectedIndex,
+                  ),
+                ),
               ),
-            ),
 
-            // Central Score Text
-            SizedBox(
-              width: innerR * 1.1,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(widget.delta >= 0 ? Icons.arrow_upward : Icons.arrow_downward, size: deltaFont, color: widget.delta >= 0 ? kGreen : const Color(0xFFD9534F)),
-                    const SizedBox(width: 4),
-                    Text('${widget.delta >= 0 ? '+' : '-'}${widget.delta.abs().toInt()}', style: TextStyle(fontSize: deltaFont, fontWeight: FontWeight.bold, color: widget.delta >= 0 ? kGreen : const Color(0xFFD9534F))),
-                  ]),
-                  Text(widget.visibleScore.toInt().toString(), style: TextStyle(fontSize: scoreFont, fontWeight: FontWeight.w900, color: Colors.black87, height: 1.1)),
-                  Text(_ratingText(_toPercent(widget.visibleScore)), style: TextStyle(fontSize: ratingFont, fontWeight: FontWeight.w800, color: _ratingColor(_toPercent(widget.visibleScore)))),
+            // Rebuild the middle badge dynamically, hiding the static score
+            // printed in the reference image.
+            Container(
+              width: centerDiameter,
+              height: centerDiameter,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const RadialGradient(
+                  colors: [
+                    Color(0xFF073A2C),
+                    Color(0xFF021D1B),
+                    Color(0xFF010B13),
+                  ],
+                  stops: [0.0, 0.72, 1.0],
+                ),
+                border: Border.all(
+                  color: _neonGreen.withOpacity(0.9),
+                  width: size * 0.009,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: _neonGreen.withOpacity(0.75),
+                    blurRadius: size * 0.045,
+                    spreadRadius: size * 0.006,
+                  ),
+                  BoxShadow(
+                    color: const Color(0xFF00E5FF).withOpacity(0.25),
+                    blurRadius: size * 0.07,
+                  ),
                 ],
+              ),
+              child: AnimatedBuilder(
+                animation: _scoreAnimation,
+                builder: (context, _) {
+                  final score = _scoreAnimation.value;
+                  final scorePercent = _scorePercent(score);
+                  final positive = widget.delta >= 0;
+                  final deltaColor = positive
+                      ? _neonGreen
+                      : const Color(0xFFFF6868);
+
+                  return Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: size * 0.018,
+                      vertical: size * 0.012,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.monitor_heart_outlined,
+                            color: _neonGreen,
+                            size: size * 0.075,
+                          ),
+                          SizedBox(height: size * 0.008),
+                          Text(
+                            'Health Score',
+                            maxLines: 1,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: labelFont * 0.83,
+                              fontWeight: FontWeight.w800,
+                              height: 1,
+                            ),
+                          ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              score.toInt().toString(),
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: scoreFont,
+                                fontWeight: FontWeight.w900,
+                                height: 1.0,
+                                shadows: const [
+                                  Shadow(
+                                    color: Colors.black54,
+                                    blurRadius: 8,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: size * 0.20,
+                            padding: EdgeInsets.symmetric(
+                              vertical: size * 0.006,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _neonGreen,
+                              borderRadius: BorderRadius.circular(size),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: _neonGreen.withOpacity(0.55),
+                                  blurRadius: size * 0.025,
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              _rating(scorePercent),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: const Color(0xFF06341B),
+                                fontSize: labelFont * 0.95,
+                                fontWeight: FontWeight.w900,
+                                height: 1.0,
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: size * 0.012),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                positive
+                                    ? Icons.arrow_upward_rounded
+                                    : Icons.arrow_downward_rounded,
+                                color: deltaColor,
+                                size: deltaFont * 1.35,
+                              ),
+                              SizedBox(width: size * 0.008),
+                              Text(
+                                '${positive ? '+' : '-'}${widget.delta.abs().toInt()}',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: deltaFont,
+                                  fontWeight: FontWeight.w900,
+                                  height: 1,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           ],
@@ -217,186 +342,143 @@ class _WheelWithCenterState extends State<WheelWithCenter> with SingleTickerProv
     );
   }
 
-  void _onTapDown(TapDownDetails details) {
-    final box = _key.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null) return;
-    final local = box.globalToLocal(details.globalPosition);
-    final center = Offset(box.size.width / 2, box.size.height / 2);
-    final dx = local.dx - center.dx;
-    final dy = local.dy - center.dy;
-    final dist = sqrt(dx * dx + dy * dy);
-    final outerR = box.size.width / 2;
-    final innerR = outerR * 0.52;
-    if (dist < innerR || dist > outerR) return;
-    double angle = atan2(dy, dx);
-    double angleFromTop = angle - (-pi / 2);
-    angleFromTop %= (2 * pi);
-    if (angleFromTop < 0) angleFromTop += 2 * pi;
-    final slice = (angleFromTop / (2 * pi) * widget.labels.length).floor();
-    widget.onSliceTap(slice);
+  Widget _missingArtwork(double size) {
+    return Container(
+      width: size,
+      height: size,
+      color: const Color(0xFF061322),
+      alignment: Alignment.center,
+      padding: EdgeInsets.all(size * 0.08),
+      child: Text(
+        'Add the wheel artwork at\\n$_artwork',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: size * 0.035,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
   }
 }
 
-class _WheelPainter extends CustomPainter {
-  final int sliceCount;
-  final double gapDeg;
-  final double innerRadius;
+/// Sector-shaped selection glow.
+/// The paths follow the five petals in the reference artwork. The center badge
+/// is painted above this layer, so the inner edges stay hidden beneath it.
+class _PetalHighlightPainter extends CustomPainter {
+  final List<String> labels;
   final int selectedIndex;
-  final List<List<Color>> gradients;
-  final Color rimColor;
-  final Color centerBorderColor;
 
-  _WheelPainter({
-    required this.sliceCount,
-    required this.gapDeg,
-    required this.innerRadius,
+  const _PetalHighlightPainter({
+    required this.labels,
     required this.selectedIndex,
-    required this.gradients,
-    required this.rimColor,
-    required this.centerBorderColor,
   });
 
+  int _indexFor(List<String> names) {
+    return labels.indexWhere((label) {
+      final value = label.toLowerCase();
+      if (names.length == 2) {
+        return value.contains(names[0]) && value.contains(names[1]);
+      }
+      return value.contains(names.first);
+    });
+  }
+
+  Path _sectorPath(Size size, int sector) {
+    final w = size.width;
+    final h = size.height;
+    final p = Path();
+
+    // All coordinates are normalized to the reference image.
+    switch (sector) {
+      case 0: // Tongue — upper left
+        p.moveTo(w * .50, h * .015);
+        p.cubicTo(w * .39, h * .012, w * .27, h * .018, w * .20, h * .055);
+        p.cubicTo(w * .12, h * .105, w * .09, h * .205, w * .105, h * .265);
+        p.cubicTo(w * .13, h * .315, w * .245, h * .335, w * .325, h * .355);
+        p.cubicTo(w * .395, h * .375, w * .435, h * .315, w * .50, h * .285);
+        p.close();
+        break;
+
+      case 1: // Activity — upper right
+        p.moveTo(w * .50, h * .015);
+        p.cubicTo(w * .61, h * .012, w * .73, h * .018, w * .80, h * .055);
+        p.cubicTo(w * .88, h * .105, w * .91, h * .205, w * .895, h * .265);
+        p.cubicTo(w * .87, h * .315, w * .755, h * .335, w * .675, h * .355);
+        p.cubicTo(w * .605, h * .375, w * .565, h * .315, w * .50, h * .285);
+        p.close();
+        break;
+
+      case 2: // Medical — right
+        p.moveTo(w * .895, h * .265);
+        p.cubicTo(w * .94, h * .30, w * .965, h * .405, w * .955, h * .535);
+        p.cubicTo(w * .95, h * .665, w * .90, h * .765, w * .835, h * .805);
+        p.cubicTo(w * .775, h * .84, w * .715, h * .765, w * .675, h * .70);
+        p.cubicTo(w * .635, h * .635, w * .635, h * .49, w * .675, h * .355);
+        p.close();
+        break;
+
+      case 3: // Diet — bottom
+        p.moveTo(w * .325, h * .70);
+        p.cubicTo(w * .375, h * .765, w * .43, h * .825, w * .50, h * .89);
+        p.cubicTo(w * .57, h * .825, w * .625, h * .765, w * .675, h * .70);
+        p.cubicTo(w * .635, h * .635, w * .60, h * .49, w * .50, h * .405);
+        p.cubicTo(w * .40, h * .49, w * .365, h * .635, w * .325, h * .70);
+        p.close();
+        break;
+
+      default: // Well-being — left
+        p.moveTo(w * .105, h * .265);
+        p.cubicTo(w * .06, h * .30, w * .035, h * .405, w * .045, h * .535);
+        p.cubicTo(w * .05, h * .665, w * .10, h * .765, w * .165, h * .805);
+        p.cubicTo(w * .225, h * .84, w * .285, h * .765, w * .325, h * .70);
+        p.cubicTo(w * .365, h * .635, w * .365, h * .49, w * .325, h * .355);
+        p.close();
+    }
+    return p;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-    final center = Offset(cx, cy);
-    final outerR = size.width / 2;
-    final sweep = 2 * pi / sliceCount;
-    final gap = gapDeg * pi / 180;
+    const sectors = [
+      ['tongue'],
+      ['activit'],
+      ['medical'],
+      ['diet'],
+      ['well', 'being'],
+    ];
 
-    for (int i = 0; i < sliceCount; i++) {
-      final start = -pi / 2 + i * sweep + gap / 2;
-      final effSweep = sweep - gap;
-      final isSelected = i == selectedIndex;
-
-      canvas.save();
-      if (isSelected) {
-        final bis = start + effSweep / 2;
-        canvas.translate(cos(bis) * 6, sin(bis) * 6);
+    for (var sector = 0; sector < sectors.length; sector++) {
+      final index = _indexFor(sectors[sector]);
+      if (index < 0 || index != selectedIndex) {
+        continue;
       }
 
-      final rect = Rect.fromCircle(center: center, radius: outerR);
-      final shader = SweepGradient(startAngle: start, endAngle: start + effSweep, colors: gradients[i % gradients.length]).createShader(rect);
-      final fillPaint = Paint()..shader = shader;
+      final path = _sectorPath(size, sector);
+      const glowColor = Color(0xFF5CFF36);
 
-      final path = Path()
-        ..addArc(rect, start, effSweep)
-        ..arcTo(Rect.fromCircle(center: center, radius: innerRadius), start + effSweep, -effSweep, false)
-        ..close();
-
-      canvas.drawPath(path, fillPaint);
-
-      final divider = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = max(0.6, outerR * 0.006)
-        ..color = Colors.black.withOpacity(0.12);
-      final dividerStart = start - gap / 2;
-      canvas.drawArc(Rect.fromCircle(center: center, radius: (outerR + innerRadius) / 2), dividerStart, 0.001, false, divider);
-
-      final stroke = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 4 : 2
-        ..color = Colors.black.withOpacity(isSelected ? 0.48 : 0.28);
-
-      final innerRect = Rect.fromCircle(center: center, radius: innerRadius + (isSelected ? 2.0 : 1.0));
-      canvas.drawArc(innerRect, start + effSweep, -effSweep, false, stroke);
-
+      // Soft colored wash is clipped to the actual petal, not a circle.
+      canvas.save();
+      canvas.clipPath(path);
+      final wash = Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0, 0),
+          radius: 1.1,
+          colors: [
+            glowColor.withOpacity(.12),
+            glowColor.withOpacity(.025),
+            Colors.transparent,
+          ],
+          stops: const [0, .58, 1],
+        ).createShader(Offset.zero & size);
+      canvas.drawRect(Offset.zero & size, wash);
       canvas.restore();
     }
-
-    final rimPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = innerRadius * 0.06
-      ..color = rimColor;
-    canvas.drawCircle(center, innerRadius, rimPaint);
-
-    final border = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = max(1.0, innerRadius * 0.028)
-      ..color = centerBorderColor;
-    canvas.drawCircle(center, innerRadius - 2.0, border);
   }
 
   @override
-  bool shouldRepaint(covariant _WheelPainter old) => old.selectedIndex != selectedIndex;
-}
-
-class _SemiGaugePainter extends CustomPainter {
-  final double percent;
-  final double minScore;
-  final double maxScore;
-  static const Color kGreen = Color(0xFF2BB673);
-
-  _SemiGaugePainter({required this.percent, this.minScore = 300, this.maxScore = 900});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height * 1.02);
-    final radius = min(size.width / 2, size.height) * 0.95;
-
-    const start = -pi;
-    const sweep = pi;
-    final rect = Rect.fromCircle(center: center, radius: radius);
-
-    // muted track behind arc (keep this so semicircle is still visible subtly)
-    canvas.drawArc(rect, start, sweep, false, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = radius * 0.14
-      ..strokeCap = StrokeCap.round
-      ..color = Colors.black.withOpacity(0.06));
-
-    // ---- REMOVED: colorful gradient arc (intentional) ----
-
-    // inner contrast ring (thin)
-    final innerRect = Rect.fromCircle(center: center, radius: radius - radius * 0.24);
-    canvas.drawArc(innerRect, start + 0.04, sweep - 0.08, false, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.4
-      ..color = Colors.black.withOpacity(0.06));
-
-    // indicator knob position (kept)
-    final angle = start + sweep * percent;
-    final knob = Offset(center.dx + cos(angle) * radius, center.dy + sin(angle) * radius);
-
-    // knob shadow
-    canvas.drawCircle(knob.translate(2.0, 2.0), radius * 0.05, Paint()..color = Colors.black.withOpacity(0.16));
-    // white outer ring
-    canvas.drawCircle(knob, radius * 0.05, Paint()..color = Colors.white);
-    // inner dot uses exact green (for green region) or color by percent
-    final pick = percent < 0.33 ? const Color(0xFFD9534F) : (percent < 0.66 ? const Color(0xFFF5B041) : kGreen);
-    canvas.drawCircle(knob, radius * 0.034, Paint()..color = pick);
-    // thin white outline for crispness
-    canvas.drawCircle(knob, radius * 0.034, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = max(1.0, radius * 0.008)
-      ..color = Colors.white.withOpacity(0.95));
-
-    // tiny triangular needle inside rim (subtle)
-    final needleCenter = Offset(center.dx + cos(angle) * (radius * 0.78), center.dy + sin(angle) * (radius * 0.78));
-    final triSize = radius * 0.06;
-    final triPath = Path();
-    final ang1 = angle - 0.12;
-    final ang2 = angle + 0.12;
-    triPath.moveTo(needleCenter.dx + cos(angle) * triSize, needleCenter.dy + sin(angle) * triSize);
-    triPath.lineTo(needleCenter.dx + cos(ang1) * triSize * 1.6, needleCenter.dy + sin(ang1) * triSize * 1.6);
-    triPath.lineTo(needleCenter.dx + cos(ang2) * triSize * 1.6, needleCenter.dy + sin(ang2) * triSize * 1.6);
-    triPath.close();
-    canvas.drawPath(triPath, Paint()..color = Colors.black);
-
-    // min / max labels, horizontally shifted so they are symmetric visually
-    final labelStyle = TextStyle(color: Colors.black.withOpacity(0.78), fontSize: max(10.0, radius * 0.11), fontWeight: FontWeight.w600);
-    _drawText(canvas, minScore.toInt().toString(), Offset(center.dx - radius - 12, center.dy - radius * 0.12), labelStyle, TextAlign.left);
-    _drawText(canvas, maxScore.toInt().toString(), Offset(center.dx + radius - 16, center.dy - radius * 0.12), labelStyle, TextAlign.right);
+  bool shouldRepaint(covariant _PetalHighlightPainter oldDelegate) {
+    return oldDelegate.selectedIndex != selectedIndex ||
+        oldDelegate.labels != labels;
   }
-
-  void _drawText(Canvas canvas, String text, Offset pos, TextStyle style, TextAlign align) {
-    final tp = TextPainter(text: TextSpan(text: text, style: style), textDirection: TextDirection.ltr, textAlign: align)..layout();
-    final dx = pos.dx - (align == TextAlign.center ? tp.width / 2 : (align == TextAlign.right ? tp.width : 0));
-    final dy = pos.dy - tp.height / 2;
-    tp.paint(canvas, Offset(dx, dy));
-  }
-
-  @override
-  bool shouldRepaint(covariant _SemiGaugePainter old) => old.percent != percent;
 }

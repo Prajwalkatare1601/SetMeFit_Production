@@ -42,7 +42,7 @@ dependencies:
   shared_preferences: ^2.2.2
   confetti: ^0.7.0
   image_picker: ^1.0.7
-  device_preview: 1.2.0
+  device_preview: 3.0.0
   google_fonts: ^6.1.0
   pdf: ^3.11.1
   printing: ^5.13.0
@@ -61,6 +61,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_launcher_icons: "^0.14.4"
+  flutter_lints: ^5.0.0
 
 flutter_icons:
   android: true
@@ -165,6 +166,7 @@ flutter:
     - assets/injury_wrist_boys.png
     - assets/injury_knee_boys.png
     - assets/tongue_placeholder.png
+    - assets/images/health_wheel.png
 
 
 
@@ -172,6 +174,7 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
 
   # To add assets to your application, add an assets section, like this:
   # assets:
