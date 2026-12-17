@@ -1198,6 +1198,7 @@ class _UserProfilePageState extends State<UserProfilePage> with TickerProviderSt
   @override
   Widget build(BuildContext context) {
     return SafeArea(
+      bottom: false,
       child: Container(
         color: const Color(0xFF010101), // Background color moved here
         child: Stack(

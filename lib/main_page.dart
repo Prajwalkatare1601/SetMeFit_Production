@@ -1,7 +1,12 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'aiplanpages/body_results_screen.dart';
+import 'pages/calculator_ui.dart';
 import 'pages/home_page.dart';
-import 'providers/home_provider.dart';
 import 'pages/user_profile.dart';
 import 'pages/calculator_ui.dart';
 import 'aiplanpages/body_results_screen.dart';
@@ -24,7 +29,29 @@ class _MainPageState extends ConsumerState<MainPage> {
     _selectedIndex = widget.initialIndex;
   }
 
-  final List<Widget> _pages = [
+  late final List<AnimationController> _bounceControllers;
+  late final List<Animation<double>> _bounceAnimations;
+  late final AnimationController _fadeController;
+  late final Animation<double> _fadeAnimation;
+  late final AnimationController _pulseController;
+  late final Animation<double> _pulseAnimation;
+
+  static const List<_NavItem> _items = [
+    _NavItem(icon: Icons.home_rounded, label: 'Home', color: _kBlue),
+    _NavItem(
+      icon: Icons.auto_awesome_rounded,
+      label: 'AI Plan',
+      color: _kPurple,
+    ),
+    _NavItem(
+      icon: Icons.calculate_rounded,
+      label: 'Calculator',
+      color: _kGreen,
+    ),
+    _NavItem(icon: Icons.person_rounded, label: 'Profile', color: _kOrange),
+  ];
+
+  final List<Widget> _pages = const [
     HomePage(),
     BodyResultsScreen(),
     const FlashFitHomeScreen(),
@@ -32,24 +59,108 @@ class _MainPageState extends ConsumerState<MainPage> {
     UserProfilePage(),
   ];
 
-  void _onItemTapped(int index) {
+  @override
+  void initState() {
+    super.initState();
+
+    _bounceControllers = List.generate(
+      _items.length,
+      (_) => AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 110),
+      ),
+    );
+
+    _bounceAnimations = _bounceControllers
+        .map(
+          (controller) => Tween<double>(begin: 1.0, end: 0.86).animate(
+            CurvedAnimation(parent: controller, curve: Curves.easeOut),
+          ),
+        )
+        .toList();
+
+    _fadeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+      value: 1.0,
+    );
+    _fadeAnimation = CurvedAnimation(
+      parent: _fadeController,
+      curve: Curves.easeOut,
+    );
+
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    )..repeat(reverse: true);
+
+    _pulseAnimation = Tween<double>(begin: 0.65, end: 1.0).animate(
+      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _bounceControllers) {
+      controller.dispose();
+    }
+    _fadeController.dispose();
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _onTap(int index) async {
+    if (index == _selectedIndex) return;
+
+    HapticFeedback.selectionClick();
+    _bounceControllers[index]
+        .forward()
+        .then((_) => _bounceControllers[index].reverse());
+
+    await _fadeController.reverse();
+    if (!mounted) return;
+
     setState(() => _selectedIndex = index);
+    _fadeController.forward();
 
     if (index == 0) {
       ref.read(homeProvider.notifier).loadWater();
     }
   }
 
-  Widget _buildNavItem({
-    required IconData icon,
-    required String label,
-    required int index,
-  }) {
-    final bool isSelected = _selectedIndex == index;
+  @override
+  Widget build(BuildContext context) {
+    final safeBottom = MediaQuery.of(context).padding.bottom;
 
-    final gradient = const LinearGradient(
-      colors: [Colors.orange, Colors.yellow, Colors.red],
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      extendBody: true,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: FadeTransition(
+              opacity: _fadeAnimation,
+              child: _pages[_selectedIndex],
+            ),
+          ),
+          Positioned(
+            left: _kNavSideGap,
+            right: _kNavSideGap,
+            bottom: _kNavBottomGap + safeBottom,
+            height: _kNavH,
+            child: _GlassNavBar(
+              items: _items,
+              selectedIndex: _selectedIndex,
+              bounceAnimations: _bounceAnimations,
+              pulseAnimation: _pulseAnimation,
+              onTap: _onTap,
+            ),
+          ),
+        ],
+      ),
     );
+  }
+}
 
     return Expanded(
       flex: 4,
@@ -180,6 +291,45 @@ class _MainPageState extends ConsumerState<MainPage> {
                     ],
                   ),
                 ),
+                child,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Glass bar + sliding selection pill + tabs ────────────────────────────────
+class _GlassNavBar extends StatelessWidget {
+  final List<_NavItem> items;
+  final int selectedIndex;
+  final List<Animation<double>> bounceAnimations;
+  final Animation<double> pulseAnimation;
+  final ValueChanged<int> onTap;
+
+  const _GlassNavBar({
+    required this.items,
+    required this.selectedIndex,
+    required this.bounceAnimations,
+    required this.pulseAnimation,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _LiquidGlassPill(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final itemWidth = constraints.maxWidth / items.length;
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              _SlidingPill(
+                selectedIndex: selectedIndex,
+                itemWidth: itemWidth,
+                barHeight: _kNavH,
               ),
               const SizedBox(height: 2),
               Container(
@@ -194,10 +344,40 @@ class _MainPageState extends ConsumerState<MainPage> {
               ),
             ],
           ),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: isHome ? 0.34 : 0.26),
+            width: 1.0,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.white.withValues(alpha: isHome ? 0.16 : 0.09),
+              blurRadius: isHome ? 14 : 10,
+              blurStyle: BlurStyle.outer,
+            ),
+          ],
         ),
       ),
     );
   }
+}
+
+// ─── Individual tab (no per-tab background, no blue hover pop) ───────────────
+class _NavTab extends StatelessWidget {
+  final _NavItem item;
+  final bool isActive;
+  final double width;
+  final Animation<double> bounce;
+  final Animation<double> pulse;
+  final VoidCallback onTap;
+
+  const _NavTab({
+    required this.item,
+    required this.isActive,
+    required this.width,
+    required this.bounce,
+    required this.pulse,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
