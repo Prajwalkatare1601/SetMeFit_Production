@@ -1614,6 +1614,7 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> with TickerPr
     final displayNickname = _resolveDisplayNickname(profile);
 
     return SafeArea(
+      bottom: false,
       child: Container(
         color: const Color(0xFF010101), // Background color moved here
         child: Stack(

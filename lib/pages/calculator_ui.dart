@@ -225,6 +225,7 @@ class _CalculatorHomeState extends State<CalculatorHome> with TickerProviderStat
         children: [
           ...List.generate(12, (index) => _FloatingParticle(index: index)),
           SafeArea(
+            bottom: false,
             child: Column(
               children: [
                 // Header

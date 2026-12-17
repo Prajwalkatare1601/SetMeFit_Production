@@ -174,6 +174,7 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
             ),
           ),
           SafeArea(
+            bottom: false,
             child: RefreshIndicator(
               onRefresh: () async {
                 ref.invalidate(initialHealthScoreProvider);
@@ -207,6 +208,8 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
                     const SizedBox(height: 20),
                     _healthStatsGraph(normalized, breakdown, width),
                     const SizedBox(height: 20),
+                    _healthStatsGraph(stepCount, sleepHours, calConsumed, bpValue, tongueColor, width),
+                    const SizedBox(height: 115),
                   ],
                 ),
               ),
@@ -214,13 +217,16 @@ class _HomePageState extends ConsumerState<HomePage> with SingleTickerProviderSt
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'chat_page_fab',
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatPage())),
-        backgroundColor: const Color(0xFF1A1A1A),
-        elevation: 10,
-        shape: CircleBorder(side: BorderSide(color: Colors.blueAccent.withOpacity(0.4), width: 1.5)),
-        child: const Icon(Icons.chat_bubble_outline, color: Colors.white),
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 96),
+        child: FloatingActionButton(
+          heroTag: 'chat_page_fab',
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatPage())),
+          backgroundColor: const Color(0xFF1A1A1A),
+          elevation: 10,
+          shape: CircleBorder(side: BorderSide(color: Colors.blueAccent.withOpacity(0.4), width: 1.5)),
+          child: const Icon(Icons.chat_bubble_outline, color: Colors.white),
+        ),
       ),
     );
   }
