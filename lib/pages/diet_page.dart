@@ -83,12 +83,14 @@ class _HomePageState extends ConsumerState<HomePage> with TickerProviderStateMix
     _logPulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
     _fetchUserCalorieGoal();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.listenManual(combinedLogsProvider, (prev, next) {
-        _syncTotalsToSupabase(next);
-        if ((next?.length ?? 0) > (prev?.length ?? 0)) {
+      ref.listenManual<List<Map<String, dynamic>>>(combinedLogsProvider, (prev, next) {
+        if (next.isNotEmpty || (prev != null && prev.isNotEmpty)) {
+          _syncTotalsToSupabase(next);
+        }
+        if (next.length > (prev?.length ?? 0)) {
           _logPulse.forward(from: 0.0);
         }
-      }, fireImmediately: true);
+      });
     });
   }
 
@@ -134,6 +136,7 @@ class _HomePageState extends ConsumerState<HomePage> with TickerProviderStateMix
 
     try {
       final existing = await supabase.schema('setmefit').from('diet_logs').select('id').eq('user_id', user.id).eq('log_date', today).maybeSingle();
+      final isAllZero = cal <= 0 && prot <= 0 && carb <= 0 && fat <= 0;
       if (existing != null) {
         await supabase.schema('setmefit').from('diet_logs').update({
           'total_calories': cal.round(),
@@ -142,7 +145,7 @@ class _HomePageState extends ConsumerState<HomePage> with TickerProviderStateMix
           'total_fat': fat.round(),
           'updated_at': DateTime.now().toIso8601String(),
         }).eq('id', existing['id']);
-      } else {
+      } else if (logs.isNotEmpty && !isAllZero) {
         await supabase.schema('setmefit').from('diet_logs').insert({
           'user_id': user.id,
           'log_date': today,

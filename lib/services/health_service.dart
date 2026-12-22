@@ -8,15 +8,20 @@ class HealthService {
   /// [data] contains 'profile' (onboarding info) and 'health' (questionnaire info).
   Future<void> syncHealthData(String userId, Map<String, dynamic> data) async {
     try {
-      // 1. Insert Profile FIRST
+      // 1. Upsert Profile FIRST
       // This is required because health tables reference 'profiles.id'
-      final profile = data['profile'];
+      final profile = Map<String, dynamic>.from(data['profile'] ?? {});
+      final String? firstName = profile['first_name']?.toString().trim();
+      final String? lastName = profile['last_name']?.toString().trim();
+      final String? rawNickname = profile['nickname']?.toString().trim();
+      final String? nickname =
+          (rawNickname != null && rawNickname.isNotEmpty) ? rawNickname : null;
 
-      await _supabase.schema('setmefit').from('profiles').insert({
+      await _supabase.schema('setmefit').from('profiles').upsert({
         'id': userId,
-        'first_name': profile['first_name'],
-        'last_name': profile['last_name'],
-        'nickname': profile['nickname'],
+        'first_name': (firstName != null && firstName.isNotEmpty) ? firstName : null,
+        'last_name': (lastName != null && lastName.isNotEmpty) ? lastName : null,
+        'nickname': nickname,
         'height': profile['height'],
         'weight': profile['weight'],
         'bmi': profile['bmi'],
@@ -27,12 +32,12 @@ class HealthService {
         'email': _supabase.auth.currentUser?.email,
         'phone': _supabase.auth.currentUser?.phone, // Added to capture phone during OTP
         'updated_at': DateTime.now().toIso8601String(),
-      });
+      }, onConflict: 'id');
 
-      // 2. Insert Health Data into the consolidated table
-      final health = data['health'];
+      // 2. Upsert Health Data into the consolidated table
+      final health = Map<String, dynamic>.from(data['health'] ?? {});
 
-      await _supabase.schema('setmefit').from('user_health_profiles').insert({
+      await _supabase.schema('setmefit').from('user_health_profiles').upsert({
         'id': userId, // Primary key linked to Auth UID
 
         // Movement
@@ -96,7 +101,7 @@ class HealthService {
 
         //Health
         'health_score': health['health_score']
-      });
+      }, onConflict: 'id');
 
       print("SUCCESS: Profile and Health data synced to user_health_profiles for $userId");
     } catch (e) {

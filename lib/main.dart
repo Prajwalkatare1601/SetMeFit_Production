@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'main_page.dart';
 import 'login/login_page.dart';
 import 'providers/auth_provider.dart';
+import 'services/biometric_auth_service.dart';
 import 'login/onboarding_ques.dart';
 import 'splash_screen.dart';
 
@@ -25,8 +26,6 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final session = Supabase.instance.client.auth.currentSession;
-
     return MaterialApp(
       title: 'SetMeFit',
       debugShowCheckedModeBanner: false,
@@ -35,10 +34,63 @@ class MyApp extends StatelessWidget {
         useMaterial3: true,
         fontFamily: 'Roboto',
       ),
-      //home: session == null ? SplashScreen() : LoginPage(preLoginData: {}),
-        home: SplashScreen(
-          nextScreenBuilder: () => const ChoiceScreen(),
-        ),
+      home: SplashScreen(
+        nextScreenBuilder: () => const PostSplashGate(),
+      ),
+    );
+  }
+}
+
+class PostSplashGate extends ConsumerStatefulWidget {
+  final WidgetBuilder? unauthenticatedBuilder;
+  final WidgetBuilder? dashboardBuilder;
+  final WidgetBuilder? biometricLockBuilder;
+
+  const PostSplashGate({
+    super.key,
+    this.unauthenticatedBuilder,
+    this.dashboardBuilder,
+    this.biometricLockBuilder,
+  });
+
+  @override
+  ConsumerState<PostSplashGate> createState() => _PostSplashGateState();
+}
+
+class _PostSplashGateState extends ConsumerState<PostSplashGate> {
+  late final Future<StartupDestination> _startupFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _startupFuture =
+        ref.read(biometricAuthServiceProvider).resolveStartupState();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<StartupDestination>(
+      future: _startupFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            backgroundColor: Color(0xFF0F0F23),
+            body: Center(
+              child: CircularProgressIndicator(color: Color(0xFF00E5FF)),
+            ),
+          );
+        }
+        switch (snapshot.data ?? StartupDestination.unauthenticated) {
+          case StartupDestination.dashboard:
+            return widget.dashboardBuilder?.call(context) ?? const MainPage();
+          case StartupDestination.biometricLock:
+            return widget.biometricLockBuilder?.call(context) ??
+                const MainPage(lockOnOpen: true);
+          case StartupDestination.unauthenticated:
+            return widget.unauthenticatedBuilder?.call(context) ??
+                const ChoiceScreen();
+        }
+      },
     );
   }
 }

@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
+import 'health_score_engine.dart';
 
 class ProfileState {
   final String? fullName;
@@ -180,4 +182,90 @@ final profileProvider = StateNotifierProvider<ProfileNotifier, ProfileState>((re
   final notifier = ProfileNotifier();
   notifier.loadProfile();
   return notifier;
+});
+
+/// Manages the authenticated user's row from `setmefit.profiles` (including `nickname`).
+/// Automatically clears and reloads on auth state changes so one user's nickname
+/// never leaks to another authenticated user.
+class UserProfileNotifier extends StateNotifier<AsyncValue<Map<String, dynamic>?>> {
+  final Ref _ref;
+  final SupabaseClient? _supabaseOverride;
+  final Future<Map<String, dynamic>?> Function(String userId)? _fetchOverride;
+  String? _loadedUserId;
+
+  UserProfileNotifier(
+    this._ref, {
+    SupabaseClient? client,
+    Future<Map<String, dynamic>?> Function(String userId)? fetchOverride,
+  })  : _supabaseOverride = client,
+        _fetchOverride = fetchOverride,
+        super(const AsyncValue.loading()) {
+    _ref.listen<AsyncValue<String?>>(authUserIdProvider, (_, next) {
+      if (next.isLoading && !next.hasValue) return;
+      final nextUid = next.valueOrNull;
+      if (nextUid != _loadedUserId) {
+        loadForUser(nextUid);
+      }
+    });
+    final initialUid = _ref.read(authUserIdProvider).valueOrNull ??
+        (_supabaseOverride ?? Supabase.instance.client).auth.currentUser?.id;
+    loadForUser(initialUid);
+  }
+
+  SupabaseClient get _supabase => _supabaseOverride ?? Supabase.instance.client;
+
+  Future<void> loadForUser(String? userId) async {
+    _loadedUserId = userId;
+    if (userId == null || userId.isEmpty) {
+      if (mounted) state = const AsyncValue.data(null);
+      return;
+    }
+
+    if (mounted) state = const AsyncValue.loading();
+    try {
+      final Map<String, dynamic>? data = _fetchOverride != null
+          ? await _fetchOverride(userId)
+          : await _supabase
+              .schema('setmefit')
+              .from('profiles')
+              .select()
+              .eq('id', userId)
+              .maybeSingle();
+
+      if (!mounted || _loadedUserId != userId) return;
+      state = AsyncValue.data(
+        data != null ? Map<String, dynamic>.from(data) : null,
+      );
+    } catch (e, st) {
+      debugPrint('Error loading user profile ($userId): $e');
+      if (!mounted || _loadedUserId != userId) return;
+      state = AsyncValue.error(e, st);
+    }
+  }
+
+  Future<void> refresh() async {
+    final uid = _supabase.auth.currentUser?.id ?? _loadedUserId;
+    await loadForUser(uid);
+  }
+
+  void updateProfileLocally(Map<String, dynamic> updates) {
+    final current = state.valueOrNull;
+    if (current != null) {
+      state = AsyncValue.data({
+        ...current,
+        ...updates,
+      });
+    } else {
+      state = AsyncValue.data(Map<String, dynamic>.from(updates));
+    }
+  }
+
+  void updateNicknameLocally(String nickname) {
+    updateProfileLocally({'nickname': nickname.trim()});
+  }
+}
+
+final userProfileProvider =
+    StateNotifierProvider<UserProfileNotifier, AsyncValue<Map<String, dynamic>?>>((ref) {
+  return UserProfileNotifier(ref);
 });

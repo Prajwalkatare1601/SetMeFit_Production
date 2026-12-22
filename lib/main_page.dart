@@ -3,6 +3,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'login/login_page.dart';
 
 import 'aiplanpages/body_results_screen.dart';
 import 'pages/calculator_ui.dart';
@@ -11,22 +13,129 @@ import 'pages/user_profile.dart';
 import 'pages/calculator_ui.dart';
 import 'aiplanpages/body_results_screen.dart';
 import 'features/flashfit/presentation/flashfit_home_screen.dart';
+import 'services/biometric_auth_service.dart';
 
 class MainPage extends ConsumerStatefulWidget {
   final int initialIndex;
-  const MainPage({super.key, this.initialIndex = 0});
+  final bool lockOnOpen;
+
+  const MainPage({
+    super.key,
+    this.initialIndex = 0,
+    this.lockOnOpen = false,
+  });
 
   @override
   ConsumerState<MainPage> createState() => _MainPageState();
 }
 
-class _MainPageState extends ConsumerState<MainPage> {
+class _MainPageState extends ConsumerState<MainPage> with WidgetsBindingObserver {
   late int _selectedIndex;
+  bool _wasPausedInBackground = false;
+  late bool _biometricLocked;
+  bool _unlockInProgress = false;
+  String? _lockMessage;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _selectedIndex = widget.initialIndex;
+    _biometricLocked = widget.lockOnOpen;
+    if (widget.lockOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _attemptBiometricUnlock();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final biometricService = ref.read(biometricAuthServiceProvider);
+    if (state == AppLifecycleState.paused) {
+      if (!biometricService.isAuthenticating) {
+        _wasPausedInBackground = true;
+      }
+      return;
+    }
+
+    if (state == AppLifecycleState.resumed && _wasPausedInBackground) {
+      _wasPausedInBackground = false;
+      _handleResumeLockCheck();
+    }
+  }
+
+  Future<void> _handleResumeLockCheck() async {
+    if (_biometricLocked || _unlockInProgress) return;
+    final shouldLock = await ref
+        .read(biometricAuthServiceProvider)
+        .shouldPromptBiometricUnlockOnLaunch();
+    if (!shouldLock || !mounted) return;
+
+    setState(() {
+      _biometricLocked = true;
+      _lockMessage = null;
+    });
+    await _attemptBiometricUnlock();
+  }
+
+  Future<void> _attemptBiometricUnlock() async {
+    if (_unlockInProgress) return;
+    setState(() {
+      _unlockInProgress = true;
+      _lockMessage = null;
+    });
+
+    try {
+      final result = await ref
+          .read(biometricAuthServiceProvider)
+          .unlockExistingSession();
+      if (!mounted) return;
+
+      if (result.unlocked) {
+        setState(() {
+          _biometricLocked = false;
+          _lockMessage = null;
+        });
+        return;
+      }
+
+      if (result.sessionExpired) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const LoginPage(preLoginData: {})),
+          (route) => false,
+        );
+        return;
+      }
+
+      setState(() => _lockMessage = result.message);
+    } finally {
+      if (mounted) {
+        setState(() => _unlockInProgress = false);
+      }
+    }
+  }
+
+  Future<void> _switchToManualLogin() async {
+    await ref.read(biometricAuthServiceProvider).onUserLogout();
+    try {
+      await Supabase.instance.client.auth.signOut();
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginPage(preLoginData: {})),
+      (route) => false,
+    );
   }
 
   late final List<AnimationController> _bounceControllers;
@@ -381,10 +490,12 @@ class _NavTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: _pages[_selectedIndex],
-      bottomNavigationBar: Container(
+    return Stack(
+      children: [
+        Scaffold(
+          backgroundColor: Colors.black,
+          body: _pages[_selectedIndex],
+          bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: const Color(0xFF0A0A10),
           border: Border(
@@ -432,6 +543,99 @@ class _NavTab extends StatelessWidget {
           ),
         ),
       ),
+        ),
+        if (_biometricLocked)
+          Positioned.fill(
+            child: Material(
+              color: const Color(0xFF0A0A14).withOpacity(0.96),
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 84,
+                        height: 84,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFF00E5FF).withOpacity(0.12),
+                          border: Border.all(
+                            color: const Color(0xFF00E5FF).withOpacity(0.6),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.fingerprint,
+                          color: Color(0xFF00E5FF),
+                          size: 46,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        "SetMeFit Locked",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _lockMessage ??
+                            "Verify your fingerprint to continue your session.",
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 28),
+                      ElevatedButton.icon(
+                        onPressed:
+                            _unlockInProgress ? null : _attemptBiometricUnlock,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF00E5FF),
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                        ),
+                        icon: _unlockInProgress
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.black,
+                                ),
+                              )
+                            : const Icon(Icons.fingerprint),
+                        label: const Text(
+                          "Unlock with Fingerprint",
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextButton(
+                        onPressed:
+                            _unlockInProgress ? null : _switchToManualLogin,
+                        child: const Text(
+                          "Use Normal Login",
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
